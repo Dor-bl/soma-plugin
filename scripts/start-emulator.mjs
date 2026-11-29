@@ -19,7 +19,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
-import { parseStopArgs, stopState } from './emulator-stop.mjs';
+import { parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 const isWindows = process.platform === 'win32';
 const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
@@ -156,14 +156,10 @@ if (args[0] === '--stop') {
     const left = serials.filter((s) => targets.includes(s));
     return { state: stopState({ adb: { ok: devices.ok, serials }, proc: avdProcessRunning(name), targets }), left };
   };
-  let last = { state: 'unknown', left: [] };
-  while (Date.now() - started < stopMs) {
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    last = observe();
-    if (last.state === 'stopped') {
-      console.log(`STATUS: STOPPED: ${targets.join(', ')} (${name}) in ${Math.round((Date.now() - started) / 1000)}s`);
-      process.exit(0);
-    }
+  const last = await waitForStop({ observe, started, timeoutMs: stopMs });
+  if (last.state === 'stopped') {
+    console.log(`STATUS: STOPPED: ${targets.join(', ')} (${name}) in ${Math.round((Date.now() - started) / 1000)}s`);
+    process.exit(0);
   }
   if (last.state === 'unknown') {
     fail(3, `SETUP: could not read adb devices or the process list, so it is unknown whether ${name} stopped. Check with --list.`);

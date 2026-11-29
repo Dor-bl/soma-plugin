@@ -26,3 +26,16 @@ export function stopState({ adb, proc, targets }) {
   if (proc || adb.serials.some((s) => targets.includes(s))) return 'running';
   return 'stopped';
 }
+
+// Polls observe() until it reports 'stopped' or the deadline passes, and returns the last
+// observation. It always observes at least once, so a deadline already used up by device
+// discovery or the stop commands still ends on a real reading, never on a guessed 'unknown'.
+export async function waitForStop({ observe, started, timeoutMs, intervalMs = 2_000, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  let last;
+  do {
+    await sleep(intervalMs);
+    last = observe();
+    if (last.state === 'stopped') return last;
+  } while (now() - started < timeoutMs);
+  return last;
+}

@@ -1,22 +1,22 @@
 #!/usr/bin/env node
 // Tests for scripts/emulator-stop.mjs: `--stop` argument parsing and the stopped/running/unknown decision.
 import assert from 'node:assert/strict';
-import { DEFAULT_STOP_SECONDS, parseStopArgs, stopState } from './emulator-stop.mjs';
+import { DEFAULT_STOP_SECONDS, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 let passed = 0;
-const test = (name, fn) => {
-  fn();
+const test = async (name, fn) => {
+  await fn();
   passed++;
   console.log(`✔ ${name}`);
 };
 
-test('parseStopArgs takes a name and an optional positive timeout', () => {
+await test('parseStopArgs takes a name and an optional positive timeout', () => {
   assert.deepEqual(parseStopArgs(['Pixel_6']), { name: 'Pixel_6', timeoutMs: DEFAULT_STOP_SECONDS * 1000 });
   assert.deepEqual(parseStopArgs(['Pixel_6', '--timeout', '30']), { name: 'Pixel_6', timeoutMs: 30_000 });
   assert.deepEqual(parseStopArgs(['Pixel_6', '--timeout', '1.5']), { name: 'Pixel_6', timeoutMs: 1_500 });
 });
 
-test('parseStopArgs rejects a missing name and stray flags', () => {
+await test('parseStopArgs rejects a missing name and stray flags', () => {
   assert.ok(parseStopArgs([]).error);
   assert.ok(parseStopArgs(['--timeout', '30']).error);
   assert.ok(parseStopArgs(['Pixel_6', '--cold']).error);
@@ -24,13 +24,13 @@ test('parseStopArgs rejects a missing name and stray flags', () => {
   assert.ok(parseStopArgs(['Pixel_6', '--timeout', '30', '--cold']).error);
 });
 
-test('parseStopArgs rejects a timeout that is a flag, not finite, or not above 0', () => {
+await test('parseStopArgs rejects a timeout that is a flag, not finite, or not above 0', () => {
   for (const value of ['--cold', 'Infinity', '-Infinity', 'NaN', '0', '-5', '1e9999', 'abc', '']) {
     assert.ok(parseStopArgs(['Pixel_6', '--timeout', value]).error, `accepted --timeout ${JSON.stringify(value)}`);
   }
 });
 
-test('stopState says stopped only when both observers read cleanly and show nothing', () => {
+await test('stopState says stopped only when both observers read cleanly and show nothing', () => {
   const targets = ['emulator-5554'];
   assert.equal(stopState({ adb: { ok: true, serials: [] }, proc: false, targets }), 'stopped');
   assert.equal(stopState({ adb: { ok: true, serials: ['emulator-5556'] }, proc: false, targets }), 'stopped');
@@ -38,11 +38,38 @@ test('stopState says stopped only when both observers read cleanly and show noth
   assert.equal(stopState({ adb: { ok: true, serials: [] }, proc: true, targets }), 'running');
 });
 
-test('stopState never treats a failed read as stopped', () => {
+await test('stopState never treats a failed read as stopped', () => {
   const targets = ['emulator-5554'];
   assert.equal(stopState({ adb: { ok: false, serials: [] }, proc: false, targets }), 'unknown');
   assert.equal(stopState({ adb: { ok: true, serials: [] }, proc: null, targets }), 'unknown');
   assert.equal(stopState({ adb: { ok: false, serials: [] }, proc: null, targets }), 'unknown');
+});
+
+await test('waitForStop observes once even when the deadline has already passed', async () => {
+  let calls = 0;
+  const observe = () => (calls++, { state: 'stopped', left: [] });
+  const last = await waitForStop({ observe, started: 0, timeoutMs: 1_000, now: () => 5_000, sleep: async () => {} });
+  assert.equal(calls, 1);
+  assert.equal(last.state, 'stopped');
+});
+
+await test('waitForStop returns the last real reading at the deadline', async () => {
+  let t = 0;
+  let i = 0;
+  const readings = ['unknown', 'running', 'running'];
+  const observe = () => ({ state: readings[Math.min(i++, readings.length - 1)], left: ['emulator-5554'] });
+  const last = await waitForStop({ observe, started: 0, timeoutMs: 6_000, now: () => t, sleep: async (ms) => { t += ms; } });
+  assert.equal(i, 3);
+  assert.equal(last.state, 'running');
+});
+
+await test('waitForStop stops polling as soon as the emulator is gone', async () => {
+  let t = 0;
+  let i = 0;
+  const observe = () => (i++ === 0 ? { state: 'running', left: ['emulator-5554'] } : { state: 'stopped', left: [] });
+  const last = await waitForStop({ observe, started: 0, timeoutMs: 60_000, now: () => t, sleep: async (ms) => { t += ms; } });
+  assert.equal(i, 2);
+  assert.equal(last.state, 'stopped');
 });
 
 console.log(`\n${passed} tests passed`);
