@@ -42,7 +42,7 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 | Type | Name | Description |
 |------|------|-------------|
 | 🧠 Skill | `check-setup` | Verify your local environment (Node, SDKs, devices) is ready |
-| 🧠 Skill | `setup-artemis` | Install the optional Google Artemis engine for this project only, step by step |
+| 🧠 Skill | `setup-artemis` | Install the optional Google Artemis engine for this project only, step by step, or remove it again |
 | 🧠 Skill | `start-device` | Start an Android emulator or iOS simulator, wait for a full boot, and diagnose crashes |
 | 🧠 Skill | `run-manual-test` | Execute a manual test case step by step on a device |
 | 🧠 Skill | `triage-failure` | Investigate a failed step and pinpoint the likely cause |
@@ -52,7 +52,7 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 | 🧠 Skill | `write-test-case` | Draft a manual test case from a feature, user story or bug report, ready for `run-manual-test` |
 | 🤖 Agent | `device-runner` | Runs a confirmed test case on the device for `run-manual-test` (Appium), so screenshots and page source stay out of your conversation |
 | ⚡ Command | `/soma:setup [focus]` | Check your environment is ready and explain how to fix what is missing |
-| ⚡ Command | `/soma:artemis [folder]` | Install the optional Artemis engine for this project, asking before each step |
+| ⚡ Command | `/soma:artemis [folder or remove]` | Install the optional Artemis engine for this project, or remove it (`/soma:artemis remove`), asking before each step |
 | ⚡ Command | `/soma:device [avd or simulator name]` | Start an emulator or simulator and wait until it is ready |
 | ⚡ Command | `/soma:run-test [platform] [steps or path]` | Run a manual test case through Appium |
 | ⚡ Command | `/soma:bug [what you saw]` | Draft a bug report |

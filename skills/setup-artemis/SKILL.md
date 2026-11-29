@@ -1,6 +1,6 @@
 ---
 name: setup-artemis
-description: Guide the tester through installing the optional Google Artemis engine for this project only (clone a pinned commit, uv sync, API key, local MCP registration), with their consent for each machine change. Use when check-setup reports Artemis MISSING or the tester asks to install or set up Artemis.
+description: Guide the tester through installing the optional Google Artemis engine for this project only (clone a pinned commit, uv sync, API key, local MCP registration), or removing it again, with their consent for each machine change. Use when check-setup reports Artemis MISSING, or the tester asks to install, set up, remove or uninstall Artemis.
 ---
 
 # Set up Google Artemis (optional engine)
@@ -10,6 +10,8 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 Claude Code only. The registration steps below use the `claude mcp` commands and a Claude Code restart. If this session runs in Codex (for example the `${CLAUDE_PLUGIN_ROOT}` prefix above is still a literal placeholder), stop before changing anything: say that SOMA sets up Artemis for Claude Code only for now, and that without Artemis the skills use Appium.
 
 Artemis is Android only and runs on the tester's machine, so a remote Appium server does not matter here (`${user_config.remote_server_url}` is not used). Read `${CLAUDE_PLUGIN_ROOT}/backends/artemis.md` first: it explains what Artemis changes on a device and why its own installers are not used.
+
+If the tester asks to remove or uninstall Artemis, skip the install steps and follow "Remove Artemis" below.
 
 Every step below changes the tester's machine. Explain what a step does and get a yes before running it. Skip steps already done (check first, read-only). Never use `start.bat` / `start.sh`, `artemis init`, `artemis mcp --install` or `uv tool install`: they write config and rules into every AI client on the machine.
 
@@ -37,5 +39,15 @@ Every step below changes the tester's machine. Explain what a step does and get 
 ## 3. Verify (after the restart)
 Run the Artemis part of the `check-setup` skill: `mobile_*` tools visible, then `mobile_diagnose` in check-only mode with `verify_credentials=true` (it tests the key of every configured provider, not only Gemini; if an OCR key is set it also sends a Cloud Vision request that can use quota or incur a charge; its output can include active or queued task descriptions and error-log tails, which go to the assistant; tell the tester and get their yes first, and if they decline, leave verification pending). Do not report setup as ready on the verdict alone: require a `credentials` entry with `provider: google` and `valid: true`, because a valid key for another provider can still give `ready` while the default config needs Gemini. Report its verdict and fix list. Apply none of its fixes without the tester's yes.
 
+## Remove Artemis (only when the tester asks)
+Undo what setup changed, in this order, with a yes before each change. Skip what is already gone. Never open or print any `.env`.
+1. Find the install (read-only): `claude mcp get artemis` from the SOMA project folder. Show the tester its scope, `command` and `cwd`. The clone (`<artemis>`) is the registration's `cwd`; if that is missing or unclear, ask the tester for the folder instead of guessing. If no `artemis` server is registered, say so and ask the tester for the clone folder, or stop if there is none.
+2. Helper app, before the clone is gone (its commands run from the clone). Artemis is local only, so this uses local `adb`. List devices with `adb devices -l` and keep entries in state `device`. If more than one remains, ask the tester which ones had Artemis and to leave only that one connected for each uninstall. In `<artemis>`, run `uv run artemis helper status`, and only after a yes, `uv run artemis helper uninstall`. If the command fails or no device is connected, tell the tester they can remove the helper on the device itself (Settings → Accessibility to turn it off, then uninstall the app) and go on.
+3. Unregister: `claude mcp remove artemis -s local`. This touches only this project's local registration. If step 1 showed another scope (`user` or `project`), SOMA did not create it: show the tester the exact `claude mcp remove artemis -s <scope>` command and what it changes (`project` edits the repository's `.mcp.json`, `user` removes it from every project), and run it only after a yes for that scope. Tell the tester to restart Claude Code so the `mobile_*` tools disappear.
+4. Files: do not delete them yourself. Give the tester the absolute path of `<artemis>` (the code, `.venv`, `.env` with the API key, traces, replay images and the live screenshot) and of any trace or app directory set through Artemis's directory variables (do not print the variables' other values), and let them delete those folders. Mention, without running it, that uv's user-level cache and any Python 3.12 that uv downloaded are shared with other projects (`uv cache clean`, `uv python uninstall 3.12`).
+5. API key: if the tester no longer uses it elsewhere, suggest revoking it in Google AI Studio or the Google Cloud console. Never ask for it.
+
+Report a checklist: helper removed or left (per device), registration removed (scope), folders the tester still has to delete, restart pending. Do not run `check-setup` or a test here.
+
 ## Output
-A checklist of what was done, skipped or still open (for example "key not set yet", "restart pending"), the pinned commit, and the one-line undo for each change. Remind the tester that Artemis sends screenshots and screen text to their LLM provider, so test devices and test accounts only. Do not start a test run here; the consent gate in the Artemis backend file applies before the first task.
+For an install, a checklist of what was done, skipped or still open (for example "key not set yet", "restart pending"), the pinned commit, and the one-line undo for each change. Remind the tester that Artemis sends screenshots and screen text to their LLM provider, so test devices and test accounts only. Do not start a test run here; the consent gate in the Artemis backend file applies before the first task.
