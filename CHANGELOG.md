@@ -6,7 +6,7 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 ### Added
 
-- **Remove Artemis with `/soma:artemis remove`.** `setup-artemis` uninstalls the helper app, removes the local registration and lists the folders left for you to delete, asking before each step. (#PR)
+- **Remove Artemis with `/soma:artemis remove`.** `setup-artemis` uninstalls the helper app, removes the local registration and lists the folders left for you to delete, asking before each step. (#135)
 
 ### Changed
 
