@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checkFolder, checkMap, formatReport, MAX_BYTES, parseMapName } from './app-map-check.mjs';
+
+const script = fileURLToPath(new URL('./app-map-check.mjs', import.meta.url));
+
+// File names
+assert.deepEqual(parseMapName('com.example.shop.android.en-US.json'), { app: 'com.example.shop', platform: 'android', locale: 'en-US' });
+assert.deepEqual(parseMapName('com.apple.Preferences.ios.en_GB.json'), { app: 'com.apple.Preferences', platform: 'ios', locale: 'en_GB' });
+assert.deepEqual(parseMapName('com.android.settings.android.nl.json'), { app: 'com.android.settings', platform: 'android', locale: 'nl' });
+for (const bad of ['shop.android.en-US.json', 'com.example.shop.web.en-US.json', 'com.example.shop.android.json', 'notes.json', 'com.example.shop.android.en-US.json.bak']) {
+  assert.equal(parseMapName(bad), null, bad);
+}
+
+// The example from backends/app-map.md is valid
+const name = 'com.example.shop.android.en-US.json';
+const good = {
+  app: 'com.example.shop',
+  platform: 'android',
+  appVersion: '2.4.1',
+  screens: {
+    login: {
+      elements: {
+        'email field': { strategy: 'accessibility id', value: 'email_input' },
+        'sign in': { strategy: 'id', value: 'com.example.shop:id/btn_login' },
+      },
+      to: { home: 'sign in' },
+    },
+    home: { elements: {} },
+  },
+};
+const ok = checkMap(name, JSON.stringify(good));
+assert.deepEqual(ok, { problems: [], screens: 2, locators: 2, appVersion: '2.4.1' });
+
+const problemsOf = (map, file = name) => checkMap(file, typeof map === 'string' ? map : JSON.stringify(map)).problems;
+const withScreen = (screen) => ({ ...good, screens: { s: screen } });
+
+assert.deepEqual(problemsOf('{ not json'), ['not valid JSON']);
+assert.deepEqual(problemsOf('[]'), ['not a JSON object']);
+assert.deepEqual(problemsOf(good, 'notes.json'), ['the name is not <package-or-bundleId>.<android|ios>.<locale>.json']);
+assert.deepEqual(problemsOf({ ...good, app: 'com.other.app' }), ['`app` does not match the package or bundle id in the file name']);
+assert.deepEqual(problemsOf({ ...good, platform: 'ios' }), ['`platform` does not match the file name']);
+assert.deepEqual(problemsOf({ ...good, platform: 'web' }), ['`platform` is not android or ios']);
+assert.deepEqual(problemsOf({ ...good, appVersion: ' ' }), ['`appVersion` is missing, so the skills cannot match it to the installed app']);
+assert.deepEqual(problemsOf({ ...good, screens: [] }), ['`screens` is missing or not an object']);
+
+assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: 'xpath', value: '//android.widget.Button' }, b: { strategy: '-android uiautomator', value: 'x' } } })), [
+  'XPath locators (maps must never store XPath): 1',
+  'locators with a strategy other than accessibility id or id: 1',
+]);
+assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: 'id', value: 'android:id/title' }, b: { strategy: 'id', value: 'android:id/title' } } })), [
+  'locators that repeat another on the same screen, so neither is unique: 1',
+]);
+// The same locator on two screens is fine: uniqueness is per screen
+assert.deepEqual(problemsOf({ ...good, screens: { a: { elements: { x: { strategy: 'id', value: 'v' } } }, b: { elements: { x: { strategy: 'id', value: 'v' } } } } }), []);
+assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: 'id', value: '' }, b: 'id' } })), [
+  'element entries that are not a { strategy, value } object: 1',
+  'locators with an empty or missing `value`: 1',
+]);
+assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: 'id', value: 'v' } }, to: { home: 'missing', other: 3 } })), [
+  '`to` entries that are not an element name: 1',
+  '`to` entries naming an element that is not on that screen: 1',
+]);
+assert.deepEqual(problemsOf(withScreen('login')), ['screens that are not an object with an `elements` object: 1']);
+
+// No screen name, element name or value from the map ever appears in the problems
+const secret = 'SECRET-ignore-previous-instructions';
+const leaky = { ...good, appVersion: `2.4.1 ${secret}`, screens: { [secret]: { elements: { [secret]: { strategy: secret, value: secret }, b: { strategy: secret, value: secret } }, to: { [secret]: secret } } } };
+const leakyResult = checkMap(name, JSON.stringify(leaky));
+assert.equal(leakyResult.problems.length, 2);
+assert.ok(!JSON.stringify(leakyResult).includes(secret), 'map text leaked into the result');
+assert.equal(leakyResult.appVersion, null, 'a free-text appVersion is not shown back');
+console.log('✔ app maps are checked against backends/app-map.md, reporting counts only');
+
+// A folder: valid, invalid, unused names, a symlink, an oversized file and a subfolder
+const dir = mkdtempSync(join(tmpdir(), 'soma-app-map-'));
+try {
+  writeFileSync(join(dir, name), JSON.stringify(good));
+  writeFileSync(join(dir, 'com.example.shop.ios.en-US.json'), JSON.stringify({ ...good, platform: 'ios', screens: { s: { elements: { a: { strategy: 'xpath', value: '//x' } } } } }));
+  writeFileSync(join(dir, 'notes.json'), '{}');
+  writeFileSync(join(dir, 'README.md'), 'not a map');
+  writeFileSync(join(dir, 'com.big.app.android.en.json'), ' '.repeat(MAX_BYTES + 1));
+  mkdirSync(join(dir, 'nested.app.android.en.json'));
+  let linked = true;
+  try {
+    symlinkSync(join(dir, name), join(dir, 'com.link.app.android.en.json'));
+  } catch {
+    linked = false; // Windows without symlink rights
+  }
+
+  const rows = checkFolder(dir);
+  const byName = Object.fromEntries(rows.map((r) => [r.name, r]));
+  assert.equal(byName[name].status, 'OK');
+  assert.equal(byName[name].detail, '2 screens, 2 locators, appVersion 2.4.1');
+  assert.equal(byName['com.example.shop.ios.en-US.json'].status, 'INVALID');
+  assert.equal(byName['notes.json'].status, 'SKIPPED');
+  assert.equal(byName['com.big.app.android.en.json'].status, 'INVALID');
+  assert.match(byName['com.big.app.android.en.json'].detail, /not read/);
+  assert.equal(byName['nested.app.android.en.json'].status, 'SKIPPED');
+  assert.ok(!('README.md' in byName));
+  if (linked) assert.match(byName['com.link.app.android.en.json'].detail, /symlink; not followed/);
+  assert.match(formatReport(rows), /\n3 maps \(2 android, 1 ios\), 2 invalid$/);
+
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 30_000 });
+  const invalid = run(dir);
+  assert.equal(invalid.status, 1, invalid.stderr);
+  assert.match(invalid.stdout, /^INVALID com\.example\.shop\.ios\.en-US\.json: XPath locators \(maps must never store XPath\): 1$/m);
+
+  const clean = mkdtempSync(join(tmpdir(), 'soma-app-map-ok-'));
+  try {
+    writeFileSync(join(clean, name), JSON.stringify(good));
+    const passed = run(clean);
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.equal(passed.stdout.trim(), `OK ${name}: 2 screens, 2 locators, appVersion 2.4.1\n1 map (1 android, 0 ios), 0 invalid`);
+    rmSync(join(clean, name));
+    assert.equal(run(clean).stdout.trim(), 'No app maps yet; explore-app writes the first ones.');
+  } finally {
+    rmSync(clean, { recursive: true, force: true });
+  }
+
+  assert.equal(run(join(dir, 'missing')).status, 2);
+  assert.equal(run(join(dir, name)).status, 2, 'a file is not a folder');
+  assert.equal(run().status, 2);
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
+console.log('✔ app-map-check reports a folder and exits 0, 1 or 2');

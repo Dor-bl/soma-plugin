@@ -4,6 +4,12 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+`check-setup` now checks the contents of your app maps, not only their names.
+
+### Added
+
+- **`check-setup` validates app maps.** With `app_map_dir` set, it warns about a map with an XPath or other unsupported locator, a duplicate locator, a missing `appVersion` or a name that does not match its `app` or `platform`, and reports counts only, never map contents.
+
 ### Changed
 
 - **Updating SOMA in Codex.** The README says how to move Codex to a new SOMA version (remove and add the plugin) and to start a new session after the first `appium-mcp` install. (#127)
