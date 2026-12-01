@@ -34,7 +34,7 @@ const good = {
   },
 };
 const ok = checkMap(name, JSON.stringify(good));
-assert.deepEqual(ok, { problems: [], screens: 2, locators: 2, appVersion: '2.4.1' });
+assert.deepEqual(ok, { problems: [], screens: 2, locators: 2 });
 
 const problemsOf = (map, file = name) => checkMap(file, typeof map === 'string' ? map : JSON.stringify(map)).problems;
 const withScreen = (screen) => ({ ...good, screens: { s: screen } });
@@ -65,6 +65,12 @@ assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: 'id', value:
   '`to` entries that are not an element name: 1',
   '`to` entries naming an element that is not on that screen: 1',
 ]);
+// An explicit empty `elements` is fine (see `home` above); a missing one is not
+assert.deepEqual(problemsOf(withScreen({})), ['screens that are not an object with an `elements` object: 1']);
+// A strategy that cannot be turned into a string is a bad strategy, not a crash
+assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: { toString: 'id' }, value: 'v' }, b: { strategy: { toString: 'id' }, value: 'v' } } })), [
+  'locators with a strategy other than accessibility id or id: 2',
+]);
 assert.deepEqual(problemsOf(withScreen('login')), ['screens that are not an object with an `elements` object: 1']);
 
 // No screen name, element name or value from the map ever appears in the problems
@@ -73,7 +79,7 @@ const leaky = { ...good, appVersion: `2.4.1 ${secret}`, screens: { [secret]: { e
 const leakyResult = checkMap(name, JSON.stringify(leaky));
 assert.equal(leakyResult.problems.length, 2);
 assert.ok(!JSON.stringify(leakyResult).includes(secret), 'map text leaked into the result');
-assert.equal(leakyResult.appVersion, null, 'a free-text appVersion is not shown back');
+assert.ok(!formatReport([{ name, status: 'OK', detail: JSON.stringify(checkMap(name, JSON.stringify({ ...good, appVersion: secret }))), platform: 'android' }]).includes(secret), 'appVersion is never shown back');
 console.log('✔ app maps are checked against backends/app-map.md, reporting counts only');
 
 // File names are untrusted too: on Linux and macOS they can hold newlines, ANSI codes and bidi or
@@ -111,7 +117,7 @@ try {
   const rows = checkFolder(dir);
   const byName = Object.fromEntries(rows.map((r) => [r.name, r]));
   assert.equal(byName[name].status, 'OK');
-  assert.equal(byName[name].detail, '2 screens, 2 locators, appVersion 2.4.1');
+  assert.equal(byName[name].detail, '2 screens, 2 locators');
   assert.equal(byName['com.example.shop.ios.en-US.json'].status, 'INVALID');
   assert.equal(byName['notes.json'].status, 'SKIPPED');
   assert.equal(byName['com.big.app.android.en.json'].status, 'INVALID');
@@ -131,7 +137,7 @@ try {
     writeFileSync(join(clean, name), JSON.stringify(good));
     const passed = run(clean);
     assert.equal(passed.status, 0, passed.stderr);
-    assert.equal(passed.stdout.trim(), `OK ${name}: 2 screens, 2 locators, appVersion 2.4.1\n1 map (1 android, 0 ios), 0 invalid`);
+    assert.equal(passed.stdout.trim(), `OK ${name}: 2 screens, 2 locators\n1 map (1 android, 0 ios), 0 invalid`);
     rmSync(join(clean, name));
     assert.equal(run(clean).stdout.trim(), 'No app maps yet; explore-app writes the first ones.');
   } finally {

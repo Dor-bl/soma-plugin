@@ -5,8 +5,8 @@
 // Usage: node scripts/app-map-check.mjs <folder>
 //
 // The maps are data: this prints only file names, counts and fixed rule messages, never a
-// screen name, element name or locator value from a map, so text in a map never reaches the
-// session that runs the check. A file name that is not a map name is printed quoted and escaped.
+// screen name, element name, locator value or `appVersion` from a map, so text in a map
+// never reaches the session that runs the check. A file name that is not a map name is printed quoted and escaped.
 // It reads only regular `*.json` files directly in the folder (no subfolders, no symlinks) and
 // changes nothing. Exit 0 when every map is valid, 1 when one is not, 2 when the folder cannot be read.
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -19,8 +19,6 @@ const MAX_NAME = 120;
 
 // <package-or-bundleId>.<android|ios>.<locale>.json
 const NAME = /^([A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+)\.(android|ios)\.([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*)\.json$/;
-// Shown back only when it looks like a version, so a map cannot put free text in the report
-const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -31,10 +29,10 @@ export function parseMapName(name) {
   return m ? { app: m[1], platform: m[2], locale: m[3] } : null;
 }
 
-// { problems: [string], screens, locators, appVersion }; problems use fixed wording and counts only
+// { problems: [string], screens, locators }; problems use fixed wording and counts only
 export function checkMap(name, text) {
   const parsed = parseMapName(name);
-  const result = { problems: [], screens: 0, locators: 0, appVersion: null };
+  const result = { problems: [], screens: 0, locators: 0 };
   const problem = (message) => result.problems.push(message);
   if (!parsed) {
     problem('the name is not <package-or-bundleId>.<android|ios>.<locale>.json');
@@ -57,7 +55,6 @@ export function checkMap(name, text) {
   if (map.platform !== 'android' && map.platform !== 'ios') problem('`platform` is not android or ios');
   else if (map.platform !== parsed.platform) problem('`platform` does not match the file name');
   if (typeof map.appVersion !== 'string' || !map.appVersion.trim()) problem('`appVersion` is missing, so the skills cannot match it to the installed app');
-  else if (VERSION.test(map.appVersion)) result.appVersion = map.appVersion;
   if (!isObject(map.screens)) {
     problem('`screens` is missing or not an object');
     return result;
@@ -66,11 +63,11 @@ export function checkMap(name, text) {
   const counts = { badScreen: 0, badEntry: 0, badStrategy: 0, xpath: 0, emptyValue: 0, duplicate: 0, badTo: 0, toMissing: 0 };
   for (const screen of Object.values(map.screens)) {
     result.screens += 1;
-    if (!isObject(screen) || (screen.elements !== undefined && !isObject(screen.elements))) {
+    if (!isObject(screen) || !isObject(screen.elements)) {
       counts.badScreen += 1;
       continue;
     }
-    const elements = screen.elements ?? {};
+    const { elements } = screen;
     const seen = new Set();
     for (const entry of Object.values(elements)) {
       if (!isObject(entry)) {
@@ -86,6 +83,8 @@ export function checkMap(name, text) {
         counts.emptyValue += 1;
         continue;
       }
+      // A non-string strategy is already counted above, and may not convert to a string
+      if (typeof entry.strategy !== 'string') continue;
       const key = `${entry.strategy}\u0000${entry.value}`;
       if (seen.has(key)) counts.duplicate += 1;
       seen.add(key);
@@ -135,7 +134,7 @@ export function checkFolder(dir) {
       continue;
     }
     const r = checkMap(name, readFileSync(path, 'utf8'));
-    const counts = `${plural(r.screens, 'screen')}, ${plural(r.locators, 'locator')}${r.appVersion ? `, appVersion ${r.appVersion}` : ''}`;
+    const counts = `${plural(r.screens, 'screen')}, ${plural(r.locators, 'locator')}`;
     rows.push(r.problems.length
       ? { name, status: 'INVALID', platform: parsed.platform, detail: r.problems.join('; ') }
       : { name, status: 'OK', platform: parsed.platform, detail: counts });
