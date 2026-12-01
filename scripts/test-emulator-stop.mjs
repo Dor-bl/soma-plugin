@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests for scripts/emulator-stop.mjs: `--stop` argument parsing and the stopped/running/unknown decision.
 import assert from 'node:assert/strict';
-import { DEFAULT_STOP_SECONDS, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
+import { DEFAULT_STOP_SECONDS, killAccepted, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -14,6 +14,16 @@ await test('parseStopArgs takes a name and an optional positive timeout', () => 
   assert.deepEqual(parseStopArgs(['Pixel_6']), { name: 'Pixel_6', timeoutMs: DEFAULT_STOP_SECONDS * 1000 });
   assert.deepEqual(parseStopArgs(['Pixel_6', '--timeout', '30']), { name: 'Pixel_6', timeoutMs: 30_000 });
   assert.deepEqual(parseStopArgs(['Pixel_6', '--timeout', '1.5']), { name: 'Pixel_6', timeoutMs: 1_500 });
+});
+
+await test('killAccepted needs the OK line: adb exits 0 even when the console refuses', () => {
+  assert.ok(killAccepted({ ok: true, out: 'OK: killing emulator, bye bye' }));
+  // What adb 35 prints (exit 0) for a console that refuses, and for one that drops the connection
+  assert.ok(!killAccepted({ ok: true, out: "KO: unknown command, try 'help'" }));
+  assert.ok(!killAccepted({ ok: true, out: 'KO: not allowed' }));
+  assert.ok(!killAccepted({ ok: true, out: '' }));
+  // adb itself failed (no console port, timeout)
+  assert.ok(!killAccepted({ ok: false, out: '' }));
 });
 
 await test('parseStopArgs rejects a missing name and stray flags', () => {

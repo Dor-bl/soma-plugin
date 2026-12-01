@@ -18,6 +18,13 @@ export function parseStopArgs(args) {
   return { name, timeoutMs: seconds * 1000 };
 }
 
+// Whether `adb emu kill` was accepted. adb exits 0 even when the console refuses the command
+// (it prints `KO: ...`) or drops the connection (it prints nothing), so the exit code alone
+// would hide a refusal: require the console's own `OK` line.
+export function killAccepted({ ok, out }) {
+  return ok && /^OK\b/m.test(out);
+}
+
 // adb: { ok, serials } from `adb devices`; proc: true / false / null (process list unreadable).
 // 'stopped' only when both observers were read and neither still shows the emulator;
 // 'unknown' when either read failed, so a failed read is never taken as "gone".

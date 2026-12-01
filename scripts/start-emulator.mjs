@@ -19,7 +19,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
-import { parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
+import { killAccepted, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 const isWindows = process.platform === 'win32';
 const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
@@ -143,8 +143,8 @@ if (args[0] === '--stop') {
     console.log(`stopping: ${target} (${name})`);
     // `adb emu kill` asks the emulator to exit through its console; if the console refuses
     // (auth), power the guest off instead, which also ends the emulator process
-    if (!exec(ADB, ['-s', target, 'emu', 'kill'], 10_000).ok) {
-      console.log(`  adb emu kill failed; powering off with adb shell reboot -p`);
+    if (!killAccepted(exec(ADB, ['-s', target, 'emu', 'kill'], 10_000))) {
+      console.log(`  adb emu kill was not accepted; powering off with adb shell reboot -p`);
       exec(ADB, ['-s', target, 'shell', 'reboot', '-p'], 10_000);
     }
   }
