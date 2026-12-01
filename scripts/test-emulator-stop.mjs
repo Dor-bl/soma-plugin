@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests for scripts/emulator-stop.mjs: `--stop` argument parsing and the stopped/running/unknown decision.
 import assert from 'node:assert/strict';
-import { DEFAULT_STOP_SECONDS, killAccepted, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, DEFAULT_STOP_SECONDS, killAccepted, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -24,6 +24,16 @@ await test('killAccepted needs the OK line: adb exits 0 even when the console re
   assert.ok(!killAccepted({ ok: true, out: '' }));
   // adb itself failed (no console port, timeout)
   assert.ok(!killAccepted({ ok: false, out: '' }));
+});
+
+await test('commandRunsAvd sees both ways to name an AVD, and only that AVD', () => {
+  for (const line of ['emulator.exe -avd Pixel_6', 'emulator -avd "Pixel_6" -port 5554', '/sdk/emulator @Pixel_6', 'C:\\sdk\\qemu-system-x86_64.exe @Pixel_6 -no-window', 'qemu-system-x86_64 "@Pixel_6" -port 5556']) {
+    assert.ok(commandRunsAvd(line, 'Pixel_6'), line);
+  }
+  for (const line of ['emulator -avd Pixel_6a', 'emulator @Pixel_6a', 'emulator @My_Pixel_6', 'emulator -port 5554', 'notepad -avd Pixel_6', '']) {
+    assert.ok(!commandRunsAvd(line, 'Pixel_6'), line);
+  }
+  assert.ok(!commandRunsAvd('emulator @PixelX6', 'Pixel.6'), 'the name is matched literally');
 });
 
 await test('parseStopArgs rejects a missing name and stray flags', () => {

@@ -18,6 +18,14 @@ export function parseStopArgs(args) {
   return { name, timeoutMs: seconds * 1000 };
 }
 
+// Whether a process command line is an emulator running this AVD, named either way the
+// emulator accepts: `-avd <name>` or `@<name>`.
+export function commandRunsAvd(line, name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return /emulator|qemu-system/i.test(line)
+    && new RegExp(`(^|\\s)(-avd\\s+"?|"?@)${escaped}"?(\\s|$)`).test(line);
+}
+
 // Whether `adb emu kill` was accepted. adb exits 0 even when the console refuses the command
 // (it prints `KO: ...`) or drops the connection (it prints nothing), so the exit code alone
 // would hide a refusal: require the console's own `OK` line.

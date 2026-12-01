@@ -19,7 +19,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
-import { killAccepted, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, killAccepted, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 const isWindows = process.platform === 'win32';
 const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
@@ -92,9 +92,7 @@ function avdProcessRunning(name) {
         "Get-CimInstance Win32_Process -Filter \"Name like 'emulator%' or Name like 'qemu-system%'\" | ForEach-Object { $_.CommandLine }"])
     : exec('ps', ['-A', '-o', 'args=']);
   if (!listing.ok) return null;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(^|\\s)-avd\\s+"?${escaped}"?(\\s|$)`);
-  return listing.out.split(/\r?\n/).some((line) => /emulator|qemu-system/i.test(line) && re.test(line));
+  return listing.out.split(/\r?\n/).some((line) => commandRunsAvd(line, name));
 }
 
 // True if nothing is listening on this local port (the emulator binds 127.0.0.1)
