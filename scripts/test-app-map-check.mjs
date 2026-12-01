@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkFolder, checkMap, formatReport, MAX_BYTES, parseMapName } from './app-map-check.mjs';
+import { checkFolder, checkMap, displayName, formatReport, MAX_BYTES, parseMapName } from './app-map-check.mjs';
 
 const script = fileURLToPath(new URL('./app-map-check.mjs', import.meta.url));
 
@@ -75,6 +75,22 @@ assert.equal(leakyResult.problems.length, 2);
 assert.ok(!JSON.stringify(leakyResult).includes(secret), 'map text leaked into the result');
 assert.equal(leakyResult.appVersion, null, 'a free-text appVersion is not shown back');
 console.log('✔ app maps are checked against backends/app-map.md, reporting counts only');
+
+// File names are untrusted too: on Linux and macOS they can hold newlines, ANSI codes and bidi or
+// zero-width characters, which must not add lines or hidden text to the report
+const evil = `a${String.fromCodePoint(0x0a)}OK fake.json: 1 screen${String.fromCodePoint(0x0d, 0x1b)}[2K${String.fromCodePoint(0x85, 0x2028, 0x202e, 0x200b, 0xfeff, 0xe0041)}.json`;
+const evilReport = formatReport([
+  { name: evil, status: 'SKIPPED', detail: 'not used' },
+  { name, status: 'OK', detail: '1 screen', platform: 'android' },
+]);
+assert.equal(evilReport.split('\n').length, 3, 'one line per row plus the total');
+assert.ok(!/[^\x20-\x7e\n]/.test(evilReport), 'raw control or invisible characters in the report');
+assert.ok(evilReport.startsWith('SKIPPED "a\\u{a}OK fake.json: 1 screen\\u{d}\\u{1b}[2K'), evilReport);
+assert.ok(evilReport.includes('\\u{e0041}'), 'a character outside the BMP is escaped whole');
+assert.ok(evilReport.includes(`\nOK ${name}: 1 screen\n`), 'a map name is printed as is');
+assert.equal(displayName('odd "name\\.json'), '"odd \\"name\\\\.json"', 'quotes and backslashes cannot end the quoted name');
+assert.ok(displayName('x'.repeat(500)).length <= 130, 'a long name is cut');
+console.log('✔ file names in the report are quoted, escaped and cut to length');
 
 // A folder: valid, invalid, unused names, a symlink, an oversized file and a subfolder
 const dir = mkdtempSync(join(tmpdir(), 'soma-app-map-'));

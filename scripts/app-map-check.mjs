@@ -6,15 +6,16 @@
 //
 // The maps are data: this prints only file names, counts and fixed rule messages, never a
 // screen name, element name or locator value from a map, so text in a map never reaches the
-// session that runs the check. It reads only regular `*.json` files directly in the folder (no
-// subfolders, no symlinks) and changes nothing. Exit 0 when every map is valid, 1 when one is
-// not, 2 when the folder cannot be read.
+// session that runs the check. A file name that is not a map name is printed quoted and escaped.
+// It reads only regular `*.json` files directly in the folder (no subfolders, no symlinks) and
+// changes nothing. Exit 0 when every map is valid, 1 when one is not, 2 when the folder cannot be read.
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const STRATEGIES = ['accessibility id', 'id'];
 export const MAX_BYTES = 1024 * 1024;
+const MAX_NAME = 120;
 
 // <package-or-bundleId>.<android|ios>.<locale>.json
 const NAME = /^([A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+)\.(android|ios)\.([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*)\.json$/;
@@ -142,10 +143,24 @@ export function checkFolder(dir) {
   return rows;
 }
 
+// A file name for the report. A valid map name is printed as is (NAME allows only letters, digits,
+// dots, dashes and underscores). Any other name is untrusted text: cut to length, quoted, and with
+// everything but printable ASCII escaped, so it cannot add a line, a fake status or hidden text.
+export function displayName(name) {
+  if (name.length <= MAX_NAME && parseMapName(name)) return name;
+  let shown = '';
+  for (const c of name) {
+    const safe = c === '"' || c === '\\' ? `\\${c}` : /^[\x20-\x7e]$/.test(c) ? c : `\\u{${c.codePointAt(0).toString(16)}}`;
+    if (shown.length + safe.length > MAX_NAME) return `"${shown}..."`;
+    shown += safe;
+  }
+  return `"${shown}"`;
+}
+
 export function formatReport(rows) {
   const maps = rows.filter((r) => r.platform);
   const perPlatform = ['android', 'ios'].map((p) => `${maps.filter((r) => r.platform === p).length} ${p}`).join(', ');
-  const lines = rows.map((r) => `${r.status} ${r.name}: ${r.detail}`);
+  const lines = rows.map((r) => `${r.status} ${displayName(r.name)}: ${r.detail}`);
   lines.push(maps.length ? `${plural(maps.length, 'map')} (${perPlatform}), ${rows.filter((r) => r.status === 'INVALID').length} invalid` : 'No app maps yet; explore-app writes the first ones.');
   return lines.join('\n');
 }

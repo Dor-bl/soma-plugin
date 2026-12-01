@@ -33,7 +33,7 @@ node scripts/test-benchmark-stats.mjs # benchmark run parsing and summary
 node scripts/test-benchmark-chart.mjs # README benchmark chart, and that its SVGs match assets/benchmark-chart.json
 node scripts/test-release.mjs         # release script: version bump, changelog cut, notes, promote checks
 node scripts/test-node-range.mjs      # supportedNode parsing; the launcher stops on an unsupported Node before installing
-node scripts/test-app-map-check.mjs   # app map validator that check-setup runs (not yet a CI step)
+node scripts/test-app-map-check.mjs   # app map validator that check-setup runs
 npx markdownlint-cli2 "**/*.md"
 node scripts/mcp-smoke.mjs           # first run installs ~370 MB; SMOKE_TIMEOUT_MS overrides, CLAUDE_PLUGIN_DATA sets the install folder
 node scripts/check-node-range.mjs    # after mcp-smoke: every runtime package supports supportedNode (same CLAUDE_PLUGIN_DATA)
