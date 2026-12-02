@@ -4,10 +4,6 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-### Added
-
-- **Remove Artemis with `/soma:artemis remove`.** `setup-artemis` uninstalls the helper app, removes the local registration and lists the folders left for you to delete, asking before each step. (#135)
-
 ### Changed
 
 - **Updating SOMA in Codex.** The README says how to move Codex to a new SOMA version (remove and add the plugin) and to start a new session after the first `appium-mcp` install. (#127)
