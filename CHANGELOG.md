@@ -4,11 +4,12 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-`run-manual-test` reports now open with the device, OS, app version and date of the run, and the README says how to update SOMA in Codex.
+`check-setup` now checks free disk space before the first `appium-mcp` install; `run-manual-test` reports now open with the device, OS, app version and date of the run, and the README says how to update SOMA in Codex.
 
 ### Added
 
 - **Environment header in `run-manual-test` reports**: engine, device model and OS version as the session reports them, local or remote, the app ID and version, and the date, with "not known" instead of a guess. `bug-report` can reuse it for its Environment line. (#129)
+- **Disk space check in `/soma:setup`.** It reports how much space is free where `appium-mcp` installs (about 370 MB) and flags less than 1 GB before the first start, instead of the install failing partway. (#134)
 
 ### Changed
 
