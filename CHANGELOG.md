@@ -4,11 +4,12 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-`run-manual-test` reports now open with the device, OS, app version and date of the run, and the README says how to update SOMA in Codex.
+`write-test-case` can write Markdown, Jira wiki markup or plain text, `run-manual-test` reports now open with the device, OS, app version and date of the run, and the README says how to update SOMA in Codex.
 
 ### Added
 
 - **Environment header in `run-manual-test` reports**: engine, device model and OS version as the session reports them, local or remote, the app ID and version, and the date, with "not known" instead of a guess. `bug-report` can reuse it for its Environment line. (#129)
+- **`write-test-case` output formats**: Markdown (default), Jira wiki markup or plain text, as `bug-report` already offers. The tester names the format in chat, never the story or ticket, and every format still runs with `run-manual-test`. (#120)
 
 ### Changed
 
