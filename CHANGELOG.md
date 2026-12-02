@@ -9,6 +9,7 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 ### Added
 
 - **Environment header in `run-manual-test` reports**: engine, device model and OS version as the session reports them, local or remote, the app ID and version, and the date, with "not known" instead of a guess. `bug-report` can reuse it for its Environment line. (#129)
+- **`explore-app` reports as a session sheet**: charter, budget used, what was and was not covered and why, findings most severe first with a suggested severity, and open questions. (#123)
 
 ### Changed
 
