@@ -9,6 +9,7 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 ### Added
 
 - **Environment header in `run-manual-test` reports**: engine, device model and OS version as the session reports them, local or remote, the app ID and version, and the date, with "not known" instead of a guess. `bug-report` can reuse it for its Environment line. (#129)
+- **Repeat runs in `run-manual-test`**: ask for 2 to 5 runs of a case to spot flaky steps. Each run gets its own session and Cleanup; the report counts each step's results and gives `bug-report` the observed frequency.
 
 ### Changed
 
