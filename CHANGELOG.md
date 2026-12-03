@@ -9,7 +9,6 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 ### Added
 
 - **Environment header in `run-manual-test` reports**: engine, device model and OS version as the session reports them, local or remote, the app ID and version, and the date, with "not known" instead of a guess. `bug-report` can reuse it for its Environment line. (#129)
-- **`generate-test` writes native Swift XCUITest for iOS**: Appium still verifies every locator on the live app, then the skill maps them to XCUITest queries and reports the `xcodebuild test` command. (#67)
 
 ### Changed
 
