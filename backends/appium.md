@@ -16,6 +16,7 @@ Server: `appium-mcp`, bundled in `.mcp.json`. Platforms: Android and iOS. Claude
 | App install / launch / stop | `appium_app_lifecycle` |
 | Pick a local iOS simulator (macOS only) | `select_device` with `platform: ios`, `iosDeviceType: simulator`, `deviceUdid`. It does not show iOS versions; list those with `xcrun simctl list devices available` |
 | Prepare an iOS simulator (macOS only) | `prepare_ios_simulator` with the `udid`. It returns `wdaAppPath` and a `capabilitiesHint` with `appium:webDriverAgentUrl`. Forced WDA refresh: `forceRefreshWda: true` (re-downloads only; it does not reinstall WDA already on the simulator) |
+| Pick a local real iOS device (macOS only) | `select_device` with `platform: ios`, `iosDeviceType: real`. It finds only devices that usbmuxd lists, which can differ from what Xcode shows: a phone connected through a docking station or USB hub can appear in `xcrun devicectl list devices` and still be missing here. If `select_device` reports no device that `devicectl` lists, ask the tester to plug the phone straight into the Mac (unlocked, this computer trusted, Developer Mode on) and try again before suspecting `appium-mcp` |
 | Prepare a real iOS device (macOS only) | `appium_prepare_ios_real_device` |
 
 ## Session setup
