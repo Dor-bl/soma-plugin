@@ -8,6 +8,7 @@
 //   node scripts/release.mjs --notes 0.3.0       # print the release notes: that version's summary and a changelog link
 //   node scripts/release.mjs 0.3.0 --pr          # also branch from origin/develop, commit, push, open the PR into develop
 //   node scripts/release.mjs --promote 0.3.0     # after that PR merged: open the develop -> main PR
+//   node scripts/release.mjs --pending           # fail if changelog.d/ has entries (CI, on PRs into main)
 //
 // Run with the version already in plugin.json to date a heading that was
 // prepared earlier (e.g. "## [0.2.0] - not yet tagged"). The release itself
@@ -279,6 +280,18 @@ function main(argv) {
       `**Merge with "Create a merge commit"**, not squash or rebase, so develop and main keep a shared history.\n\n## ${version}\n\n${notesFor(changelog, version)}\n`;
     const url = run('gh', ['pr', 'create', '--base', 'main', '--head', 'develop', '--title', `Release v${version}`, '--label', 'release', '--body', body]);
     console.log(`✔ Opened ${url}\nMerge it with a merge commit: gh pr merge ${url} --merge`);
+    return;
+  }
+
+  if (argv[0] === '--pending') {
+    // CI runs this on PRs into main: anything still in changelog.d/ would ship unlisted
+    const dir = path(FRAGMENT_DIR);
+    const pending = existsSync(dir) ? readdirSync(dir).filter(isFragmentFile) : [];
+    if (pending.length) {
+      fail(`${pending.map((n) => `${FRAGMENT_DIR}/${n}`).join(', ')}: merged after the release PR, so this would ship without listing them. ` +
+        'Cut a new version that includes them (release.mjs <version> --pr), or revert them on develop');
+    }
+    console.log(`✔ No unreleased ${FRAGMENT_DIR}/ entries`);
     return;
   }
 
