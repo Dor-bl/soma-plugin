@@ -114,11 +114,14 @@ export function fragmentProblems(fragments) {
       problems.push(`${name}: name it <slug>.<group>.md, e.g. env-header.added.md`);
       continue;
     }
-    if (!GROUPS[m[2]]) problems.push(`${name}: unknown group "${m[2]}"; use one of ${Object.keys(GROUPS).join(', ')}`);
+    // Own keys only: an inherited name such as "constructor" is not a group
+    if (!Object.hasOwn(GROUPS, m[2])) problems.push(`${name}: unknown group "${m[2]}"; use one of ${Object.keys(GROUPS).join(', ')}`);
     const lines = text.replace(/\r\n/g, '\n').trim().split('\n');
     if (!lines[0].startsWith('- ')) problems.push(`${name}: start the entry with "- "`);
     if (lines.some((l) => !l.trim())) problems.push(`${name}: one entry only, without blank lines`);
     else if (lines.slice(1).some((l) => l.startsWith('- '))) problems.push(`${name}: one entry per file; put the other change in its own file`);
+    // A line at the left margin could be a heading that ends the release's section
+    else if (lines.slice(1).some((l) => !/^s/.test(l))) problems.push(`${name}: indent the entry's continuation lines`);
     const entry = lines.map((l) => l.trim()).join(' ');
     if (entry.length > MAX_ENTRY) problems.push(`${name}: entry is ${entry.length} characters (max ${MAX_ENTRY}); move the detail to the PR`);
   }

@@ -189,6 +189,15 @@ test('fragmentProblems checks names, groups and that each file is one short entr
   assert.match(one('Env.added.md'), /name it/);
   assert.match(one('notes.txt'), /name it/);
   assert.match(one('a.feature.md'), /unknown group "feature"/);
+  for (const inherited of ['constructor', 'tostring', 'proto']) assert.match(one(`a.${inherited}.md`), /unknown group/, inherited);
+  assert.match(one('a.constructor.md'), /unknown group "constructor"/);
+  assert.match(one('a.added.md', '- Change (#1)
+## [0.9.0]
+continued detail
+'), /indent the entry's continuation lines/);
+  assert.match(one('a.added.md', '- Change (#1)
+unindented
+'), /indent/);
   assert.match(one('a.added.md', 'Entry (#1)'), /start the entry with "- "/);
   assert.match(one('a.added.md', '- One (#1)\n- Two (#2)\n'), /one entry per file/);
   assert.match(one('a.added.md', '- One (#1)\n\n- Two (#2)\n'), /without blank lines/);
