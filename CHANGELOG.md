@@ -13,7 +13,6 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 ### Changed
 
-- **Real iPhone not found through a dock.** `backends/appium.md` says that `select_device` finds only devices that usbmuxd lists, and that a phone connected through a docking station or USB hub can show in Xcode but not here: plug it straight into the Mac before suspecting `appium-mcp`.
 - **Updating SOMA in Codex.** The README says how to move Codex to a new SOMA version (remove and add the plugin) and to start a new session after the first `appium-mcp` install. (#127)
 
 ## [0.5.0] - 2026-11-25
