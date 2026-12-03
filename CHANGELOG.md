@@ -6,19 +6,6 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 `run-manual-test` reports now open with the device, OS, app version and date of the run, and the README says how to update SOMA in Codex.
 
-### Fixed
-
-- **Real-device iOS: WebDriverAgent downloads again.** `appium-mcp` is bumped from 1.97.1 to 1.99.5, which fetches WDA through the XCUITest driver instead of the archived repo that returned 404. (#97)
-
-### Added
-
-- **Environment header in `run-manual-test` reports**: engine, device model and OS version as the session reports them, local or remote, the app ID and version, and the date, with "not known" instead of a guess. `bug-report` can reuse it for its Environment line. (#129)
-
-### Changed
-
-- **Node.js requirement raised** to 22.23.4+ within Node 22, 24.22.1+ within Node 24, or 26.12.1+ (`appium-mcp` 1.99.5 needs it); Node 23 and 25 are not supported. (#97)
-- **Updating SOMA in Codex.** The README says how to move Codex to a new SOMA version (remove and add the plugin) and to start a new session after the first `appium-mcp` install. (#127)
-
 ## [0.5.0] - 2026-11-25
 
 The Windows first-start install now survives a tree kill of the server, and GitHub releases get shorter notes.

@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 // Prepares a release: bumps the version in both plugin manifests (Claude Code
 // and Codex) and the README badge,
-// and moves the changelog's Unreleased entries under a dated version heading.
+// and collects the changelog.d/ entries into CHANGELOG.md under a dated version heading.
 //
-//   node scripts/release.mjs 0.3.0               # today's date (UTC)
-//   node scripts/release.mjs 0.3.0 --date 2026-12-01
+//   node scripts/release.mjs 0.3.0 --summary "One or two sentences."   # today's date (UTC)
+//   node scripts/release.mjs 0.3.0 --date 2026-12-01   # summary already under Unreleased
 //   node scripts/release.mjs --notes 0.3.0       # print the release notes: that version's summary and a changelog link
 //   node scripts/release.mjs 0.3.0 --pr          # also branch from origin/develop, commit, push, open the PR into develop
 //   node scripts/release.mjs --promote 0.3.0     # after that PR merged: open the develop -> main PR
+//   node scripts/release.mjs --pending           # fail if changelog.d/ has entries (CI, on PRs into main)
 //
 // Run with the version already in plugin.json to date a heading that was
 // prepared earlier (e.g. "## [0.2.0] - not yet tagged"). The release itself
 // (tag and GitHub release) is made by .github/workflows/release.yml when the
 // version change lands on main. --pr and --promote need git and a signed-in gh.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,22 +88,94 @@ export function bumpBadge(text, version) {
 
 const heading = (version) => new RegExp(`^## \\[${escape(version)}\\][^\\n]*$`, 'm');
 
-// Returns the changelog with the version's heading dated. If the heading does
-// not exist yet, it is created from the Unreleased entries, which must not be empty.
-export function cutChangelog(text, version, date) {
-  const dated = `## [${version}] - ${date}`;
-  if (heading(version).test(text)) return text.replace(heading(version), dated);
+// Unreleased changes live in changelog.d/, one file per change, so PRs never edit
+// the same lines of CHANGELOG.md. A fragment is named <slug>.<group>.md and holds
+// one "- " entry; release.mjs collects them into the version's section.
+export const FRAGMENT_DIR = 'changelog.d';
+export const GROUPS = {
+  added: 'Added',
+  changed: 'Changed',
+  deprecated: 'Deprecated',
+  removed: 'Removed',
+  fixed: 'Fixed',
+  security: 'Security',
+  contributors: 'For contributors',
+};
+const FRAGMENT_NAME = /^([a-z0-9][a-z0-9-]*)\.([a-z]+)\.md$/;
+// Files in changelog.d/ that are not fragments: its README, dotfiles (.DS_Store,
+// .gitkeep) and Windows thumbnails
+export const isFragmentFile = (name) => name !== 'README.md' && name !== 'Thumbs.db' && !name.startsWith('.');
+
+// Problems with fragments given as [{ name, text }]: the name's form and group,
+// and that the file holds exactly one entry of at most MAX_ENTRY characters.
+export function fragmentProblems(fragments) {
+  const problems = [];
+  for (const { name, text } of fragments) {
+    const m = FRAGMENT_NAME.exec(name);
+    if (!m) {
+      problems.push(`${name}: name it <slug>.<group>.md, e.g. env-header.added.md`);
+      continue;
+    }
+    // Own keys only: an inherited name such as "constructor" is not a group
+    if (!Object.hasOwn(GROUPS, m[2])) problems.push(`${name}: unknown group "${m[2]}"; use one of ${Object.keys(GROUPS).join(', ')}`);
+    const lines = text.replace(/\r\n/g, '\n').trim().split('\n');
+    if (!lines[0].startsWith('- ')) problems.push(`${name}: start the entry with "- "`);
+    if (lines.some((l) => !l.trim())) problems.push(`${name}: one entry only, without blank lines`);
+    else if (lines.slice(1).some((l) => l.startsWith('- '))) problems.push(`${name}: one entry per file; put the other change in its own file`);
+    // A line at the left margin could be a heading that ends the release's section
+    else if (lines.slice(1).some((l) => !/^\s/.test(l))) problems.push(`${name}: indent the entry's continuation lines`);
+    const entry = lines.map((l) => l.trim()).join(' ');
+    if (entry.length > MAX_ENTRY) problems.push(`${name}: entry is ${entry.length} characters (max ${MAX_ENTRY}); move the detail to the PR`);
+  }
+  return problems;
+}
+
+// The "###" groups of a section, built from fragments: groups in GROUPS order,
+// entries in each by the first "#123" they cite, then by file name.
+export function fragmentGroups(fragments) {
+  const number = (f) => Number(/#(\d+)/.exec(f.text)?.[1] ?? Infinity);
+  const byGroup = new Map();
+  for (const f of fragments) {
+    const group = FRAGMENT_NAME.exec(f.name)[2];
+    if (!byGroup.has(group)) byGroup.set(group, []);
+    byGroup.get(group).push(f);
+  }
+  return Object.keys(GROUPS).filter((g) => byGroup.has(g)).map((g) => {
+    const entries = byGroup.get(g)
+      .sort((a, b) => number(a) - number(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map((f) => f.text.replace(/\r\n/g, '\n').trim());
+    return `### ${GROUPS[g]}\n\n${entries.join('\n')}`;
+  }).join('\n\n');
+}
+
+// Where the Unreleased section's body starts and ends in the text.
+function unreleasedBounds(text) {
   const unreleased = /^## \[Unreleased\][^\n]*\n/m.exec(text);
-  if (!unreleased) throw new Error('CHANGELOG.md: "## [Unreleased]" heading not found');
+  if (!unreleased) return null;
   const start = unreleased.index + unreleased[0].length;
   const next = text.slice(start).search(/^## \[/m);
-  const body = next === -1 ? text.slice(start) : text.slice(start, start + next);
-  if (!body.trim()) throw new Error('CHANGELOG.md: nothing under Unreleased to release');
-  if (!sectionSummary(body)) throw new Error('CHANGELOG.md: add a one-line summary of the release under "## [Unreleased]", above its first "###" heading');
-  // Checked here because check-plugin.mjs, run after the cut, skips released sections
-  const problems = changelogProblems(text);
-  if (problems.length) throw new Error(`CHANGELOG.md: ${problems.join('; ')}`);
-  return `${text.slice(0, start)}\n${dated}\n${body.startsWith('\n') ? '' : '\n'}${text.slice(start)}`;
+  return { start, end: next === -1 ? text.length : start + next };
+}
+
+// Returns the changelog with the version's heading dated. If the heading does not
+// exist yet, it is created from the fragments, under the summary (from --summary,
+// or else the text already under Unreleased), which then leaves Unreleased.
+export function cutChangelog(text, version, date, { fragments = [], summary = '' } = {}) {
+  const dated = `## [${version}] - ${date}`;
+  if (heading(version).test(text)) return text.replace(heading(version), dated);
+  const bounds = unreleasedBounds(text);
+  if (!bounds) throw new Error('CHANGELOG.md: "## [Unreleased]" heading not found');
+  // Checked here because check-plugin.mjs, run after the cut, does not see them
+  const problems = [...changelogProblems(text), ...fragmentProblems(fragments).map((p) => `${FRAGMENT_DIR}/${p}`)];
+  if (problems.length) throw new Error(problems.join('; '));
+  const intro = summary.trim() || text.slice(bounds.start, bounds.end).trim();
+  if (!intro) throw new Error('no release summary: pass --summary "<one or two sentences>", or write it under "## [Unreleased]" in CHANGELOG.md');
+  // A heading or entry in the summary would end the section or split it
+  if (/^(#|- )/m.test(intro)) throw new Error('the release summary must be plain sentences, without "#" headings or "- " entries');
+  if (intro.length > MAX_ENTRY) throw new Error(`the release summary is ${intro.length} characters; keep it under ${MAX_ENTRY}`);
+  // With no fragments (only internal changes) the section is the summary alone
+  const groups = fragments.length ? `${fragmentGroups(fragments)}\n\n` : '';
+  return `${text.slice(0, bounds.start)}\n${dated}\n\n${intro}\n\n${groups}${text.slice(bounds.end)}`;
 }
 
 // The section's text under its heading, and the heading's date (null if undated or invalid).
@@ -126,44 +199,20 @@ export function sectionSummary(body) {
 
 export const MAX_ENTRY = 300;
 
-// Style problems in the Unreleased section: each entry (and the summary) is one or
-// two sentences, at most MAX_ENTRY characters, and a list has no blank lines inside it.
-// Released sections are left as they were written.
+// Problems in CHANGELOG.md's Unreleased section, which holds at most the release
+// summary (one or two sentences, at most MAX_ENTRY characters): entries belong in
+// changelog.d/. Released sections are left as they were written.
 export function changelogProblems(text) {
   text = text.replace(/\r\n/g, '\n');
-  const unreleased = /^## \[Unreleased\][^\n]*\n/m.exec(text);
-  if (!unreleased) return ['"## [Unreleased]" heading not found'];
-  const start = unreleased.index + unreleased[0].length;
-  const next = text.slice(start).search(/^## \[/m);
-  const lines = (next === -1 ? text.slice(start) : text.slice(start, start + next)).split('\n');
+  const bounds = unreleasedBounds(text);
+  if (!bounds) return ['"## [Unreleased]" heading not found'];
+  const body = text.slice(bounds.start, bounds.end);
   const problems = [];
-  const summary = sectionSummary(lines.join('\n'));
+  if (/^(- |### )/m.test(body)) {
+    problems.push(`entries under "## [Unreleased]": move each to its own ${FRAGMENT_DIR}/<slug>.<group>.md (see ${FRAGMENT_DIR}/README.md), so PRs do not conflict here`);
+  }
+  const summary = sectionSummary(body);
   if (summary.length > MAX_ENTRY) problems.push(`the Unreleased summary is ${summary.length} characters; keep it under ${MAX_ENTRY}`);
-  // An entry is its "- " line plus any wrapped continuation lines under it, measured
-  // joined; a blank line ends it, and one directly followed by another entry is flagged.
-  const entries = [];
-  let open = false;
-  lines.forEach((line, i) => {
-    if (line.startsWith('- ')) {
-      entries.push(line);
-      open = true;
-    } else if (open && line.trim() && !line.startsWith('#')) {
-      entries[entries.length - 1] += ` ${line.trim()}`;
-    } else {
-      // Any run of empty or whitespace-only lines between two entries
-      if (open && !line.trim()) {
-        let j = i + 1;
-        while (j < lines.length && !lines[j].trim()) j++;
-        if (lines[j]?.startsWith('- ')) problems.push(`blank line between Unreleased entries, before "${lines[j].slice(0, 60)}…"`);
-      }
-      open = false;
-    }
-  });
-  entries.forEach((entry) => {
-    if (entry.length > MAX_ENTRY) {
-      problems.push(`Unreleased entry is ${entry.length} characters (max ${MAX_ENTRY}); move the detail to the PR: "${entry.slice(0, 60)}…"`);
-    }
-  });
   return problems;
 }
 
@@ -178,8 +227,9 @@ export function releaseNotes(section, version, repoUrl) {
 export const releaseBranch = (version) => `release/v${version}`;
 
 // Why develop cannot be promoted to main for this version, or null if it can.
-// developManifest and mainManifest are plugin.json as text; developChangelog is CHANGELOG.md.
-export function promoteProblem(version, developManifest, mainManifest, developChangelog) {
+// developManifest and mainManifest are plugin.json as text; developChangelog is CHANGELOG.md;
+// developFragments lists the file names in changelog.d/ on develop.
+export function promoteProblem(version, developManifest, mainManifest, developChangelog, developFragments = []) {
   const onDevelop = JSON.parse(developManifest).version;
   const onMain = JSON.parse(mainManifest).version;
   if (onDevelop !== version) return `origin/develop has version ${onDevelop}, not ${version}; merge the release PR into develop first`;
@@ -188,6 +238,12 @@ export function promoteProblem(version, developManifest, mainManifest, developCh
   if (!section?.date) return `CHANGELOG.md on origin/develop has no dated ${version} heading`;
   // release.yml publishes these notes with --notes, which refuses an empty section
   if (!section.body) return `CHANGELOG.md on origin/develop has an empty ${version} section`;
+  // Changes merged after the release PR would ship in this version without being listed in it
+  const pending = developFragments.filter(isFragmentFile);
+  if (pending.length) {
+    return `origin/develop has changes merged after the ${version} release PR (${FRAGMENT_DIR}/${pending.join(`, ${FRAGMENT_DIR}/`)}): ` +
+      'they would ship in it without being listed. Cut a new version that includes them, or revert them on develop and promote first';
+  }
   return null;
 }
 
@@ -213,7 +269,10 @@ function main(argv) {
     run('git', ['fetch', '--quiet', 'origin', 'develop', 'main']);
     const show = (ref, f) => run('git', ['show', `${ref}:${f}`]);
     const changelog = show('origin/develop', 'CHANGELOG.md');
-    const problem = promoteProblem(version, show('origin/develop', '.claude-plugin/plugin.json'), show('origin/main', '.claude-plugin/plugin.json'), changelog);
+    // Empty output when develop has no changelog.d/
+    const fragments = run('git', ['ls-tree', '--name-only', 'origin/develop', `${FRAGMENT_DIR}/`])
+      .split('\n').filter(Boolean).map((p) => p.slice(p.lastIndexOf('/') + 1));
+    const problem = promoteProblem(version, show('origin/develop', '.claude-plugin/plugin.json'), show('origin/main', '.claude-plugin/plugin.json'), changelog, fragments);
     if (problem) fail(problem);
     const open = run('gh', ['pr', 'list', '--base', 'main', '--head', 'develop', '--state', 'open', '--json', 'url', '--jq', '.[].url']);
     if (open) fail(`a develop -> main PR is already open: ${open}`);
@@ -221,6 +280,18 @@ function main(argv) {
       `**Merge with "Create a merge commit"**, not squash or rebase, so develop and main keep a shared history.\n\n## ${version}\n\n${notesFor(changelog, version)}\n`;
     const url = run('gh', ['pr', 'create', '--base', 'main', '--head', 'develop', '--title', `Release v${version}`, '--label', 'release', '--body', body]);
     console.log(`✔ Opened ${url}\nMerge it with a merge commit: gh pr merge ${url} --merge`);
+    return;
+  }
+
+  if (argv[0] === '--pending') {
+    // CI runs this on PRs into main: anything still in changelog.d/ would ship unlisted
+    const dir = path(FRAGMENT_DIR);
+    const pending = existsSync(dir) ? readdirSync(dir).filter(isFragmentFile) : [];
+    if (pending.length) {
+      fail(`${pending.map((n) => `${FRAGMENT_DIR}/${n}`).join(', ')}: merged after the release PR, so this would ship without listing them. ` +
+        'Cut a new version that includes them (release.mjs <version> --pr), or revert them on develop');
+    }
+    console.log(`✔ No unreleased ${FRAGMENT_DIR}/ entries`);
     return;
   }
 
@@ -239,8 +310,11 @@ function main(argv) {
   const version = argv[0];
   const dateIdx = argv.indexOf('--date');
   const date = dateIdx === -1 ? new Date().toISOString().slice(0, 10) : argv[dateIdx + 1];
+  const summaryIdx = argv.indexOf('--summary');
+  const summary = summaryIdx === -1 ? '' : argv[summaryIdx + 1] ?? '';
   const pr = argv.includes('--pr');
-  if (!isValidSemver(version)) fail('usage: release.mjs <version> [--date YYYY-MM-DD] [--pr]');
+  if (!isValidSemver(version)) fail('usage: release.mjs <version> [--summary "<text>"] [--date YYYY-MM-DD] [--pr]');
+  if (summaryIdx !== -1 && (!summary.trim() || summary.startsWith('--'))) fail('--summary needs the summary text');
   if (!isValidDate(date)) fail(`--date must be a real date in YYYY-MM-DD form, got ${date}`);
 
   const branch = releaseBranch(version);
@@ -257,16 +331,32 @@ function main(argv) {
   if (!isValidSemver(current)) fail(`plugin.json: current version is not semver (${current})`);
   if (compareVersions(version, current) < 0) fail(`${version} is lower than the current version ${current}`);
 
+  // Read after the switch above, so --pr releases develop's fragments
+  const changelog = readFileSync(path('CHANGELOG.md'), 'utf8');
+  const prepared = heading(version).test(changelog);
+  const fragmentDir = path(FRAGMENT_DIR);
+  const fragments = prepared || !existsSync(fragmentDir) ? [] : readdirSync(fragmentDir)
+    .filter(isFragmentFile)
+    .map((name) => ({ name, text: readFileSync(join(fragmentDir, name), 'utf8') }));
+
   // The Codex manifest carries the same version (check-plugin.mjs fails when they differ)
   const codexPath = path('.codex-plugin/plugin.json');
-  const files = {
-    [manifestPath]: keepEol(manifest, (t) => bumpManifest(t, version)),
-    [codexPath]: keepEol(readFileSync(codexPath, 'utf8'), (t) => bumpManifest(t, version)),
-    [path('README.md')]: keepEol(readFileSync(path('README.md'), 'utf8'), (t) => bumpBadge(t, version)),
-    [path('CHANGELOG.md')]: keepEol(readFileSync(path('CHANGELOG.md'), 'utf8'), (t) => cutChangelog(t, version, date)),
-  };
+  let files;
+  try {
+    files = {
+      [manifestPath]: keepEol(manifest, (t) => bumpManifest(t, version)),
+      [codexPath]: keepEol(readFileSync(codexPath, 'utf8'), (t) => bumpManifest(t, version)),
+      [path('README.md')]: keepEol(readFileSync(path('README.md'), 'utf8'), (t) => bumpBadge(t, version)),
+      [path('CHANGELOG.md')]: keepEol(changelog, (t) => cutChangelog(t, version, date, { fragments, summary })),
+    };
+  } catch (e) {
+    fail(e.message);
+  }
   for (const [f, text] of Object.entries(files)) writeFileSync(f, text);
-  console.log(`✔ ${current} → ${version}, changelog dated ${date}`);
+  // The fragments are now in CHANGELOG.md
+  const removed = fragments.map(({ name }) => join(fragmentDir, name));
+  for (const f of removed) rmSync(f);
+  console.log(`✔ ${current} → ${version}, changelog dated ${date}${fragments.length ? `, ${fragments.length} entries from ${FRAGMENT_DIR}/` : ''}`);
 
   const check = spawnSync(process.execPath, [path('scripts/check-plugin.mjs')], { stdio: 'inherit' });
   if (check.status !== 0) process.exit(check.status ?? 1);
@@ -275,7 +365,8 @@ function main(argv) {
     return;
   }
 
-  run('git', ['add', '--', ...Object.keys(files)]);
+  // Adding a deleted path stages its removal
+  run('git', ['add', '--', ...Object.keys(files), ...removed]);
   run('git', ['commit', '--quiet', '-m', `Release ${version}`]);
   run('git', ['push', '--quiet', '-u', 'origin', branch]);
   const body = `Bumps the version to ${version} and dates its changelog section. After this merges, run \`node scripts/release.mjs --promote ${version}\` to open the develop -> main PR.\n\n## ${version}\n\n${notesFor(files[path('CHANGELOG.md')], version)}\n`;
