@@ -226,8 +226,9 @@ export function releaseNotes(section, version, repoUrl) {
 export const releaseBranch = (version) => `release/v${version}`;
 
 // Why develop cannot be promoted to main for this version, or null if it can.
-// developManifest and mainManifest are plugin.json as text; developChangelog is CHANGELOG.md.
-export function promoteProblem(version, developManifest, mainManifest, developChangelog) {
+// developManifest and mainManifest are plugin.json as text; developChangelog is CHANGELOG.md;
+// developFragments lists the file names in changelog.d/ on develop.
+export function promoteProblem(version, developManifest, mainManifest, developChangelog, developFragments = []) {
   const onDevelop = JSON.parse(developManifest).version;
   const onMain = JSON.parse(mainManifest).version;
   if (onDevelop !== version) return `origin/develop has version ${onDevelop}, not ${version}; merge the release PR into develop first`;
@@ -236,6 +237,12 @@ export function promoteProblem(version, developManifest, mainManifest, developCh
   if (!section?.date) return `CHANGELOG.md on origin/develop has no dated ${version} heading`;
   // release.yml publishes these notes with --notes, which refuses an empty section
   if (!section.body) return `CHANGELOG.md on origin/develop has an empty ${version} section`;
+  // Changes merged after the release PR would ship in this version without being listed in it
+  const pending = developFragments.filter(isFragmentFile);
+  if (pending.length) {
+    return `origin/develop has changes merged after the ${version} release PR (${FRAGMENT_DIR}/${pending.join(`, ${FRAGMENT_DIR}/`)}): ` +
+      'they would ship in it without being listed. Cut a new version that includes them, or revert them on develop and promote first';
+  }
   return null;
 }
 
@@ -261,7 +268,10 @@ function main(argv) {
     run('git', ['fetch', '--quiet', 'origin', 'develop', 'main']);
     const show = (ref, f) => run('git', ['show', `${ref}:${f}`]);
     const changelog = show('origin/develop', 'CHANGELOG.md');
-    const problem = promoteProblem(version, show('origin/develop', '.claude-plugin/plugin.json'), show('origin/main', '.claude-plugin/plugin.json'), changelog);
+    // Empty output when develop has no changelog.d/
+    const fragments = run('git', ['ls-tree', '--name-only', 'origin/develop', `${FRAGMENT_DIR}/`])
+      .split('\n').filter(Boolean).map((p) => p.slice(p.lastIndexOf('/') + 1));
+    const problem = promoteProblem(version, show('origin/develop', '.claude-plugin/plugin.json'), show('origin/main', '.claude-plugin/plugin.json'), changelog, fragments);
     if (problem) fail(problem);
     const open = run('gh', ['pr', 'list', '--base', 'main', '--head', 'develop', '--state', 'open', '--json', 'url', '--jq', '.[].url']);
     if (open) fail(`a develop -> main PR is already open: ${open}`);

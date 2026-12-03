@@ -163,6 +163,9 @@ test('promoteProblem allows only a dated, newer version that is on develop', () 
   assert.match(promoteProblem('0.2.0', m('0.2.0'), m('0.1.0'), CHANGELOG), /no dated 0\.2\.0 heading/);
   const empty = CHANGELOG.replace('## [0.1.0]', '## [0.2.0] - 2026-11-20\n\n## [0.1.0]');
   assert.match(promoteProblem('0.2.0', m('0.2.0'), m('0.1.0'), empty), /empty 0\.2\.0 section/);
+  assert.equal(promoteProblem('0.2.0', m('0.2.0'), m('0.1.0'), dated, ['README.md', '.gitkeep']), null);
+  assert.match(promoteProblem('0.2.0', m('0.2.0'), m('0.1.0'), dated, ['README.md', 'late.added.md', 'fix.fixed.md']),
+    /merged after the 0\.2\.0 release PR \(changelog\.d\/late\.added\.md, changelog\.d\/fix\.fixed\.md\): they would ship in it without being listed/);
 });
 
 test('cutChangelog refuses a release without a summary', () => {
