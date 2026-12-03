@@ -121,7 +121,7 @@ export function fragmentProblems(fragments) {
     if (lines.some((l) => !l.trim())) problems.push(`${name}: one entry only, without blank lines`);
     else if (lines.slice(1).some((l) => l.startsWith('- '))) problems.push(`${name}: one entry per file; put the other change in its own file`);
     // A line at the left margin could be a heading that ends the release's section
-    else if (lines.slice(1).some((l) => !/^s/.test(l))) problems.push(`${name}: indent the entry's continuation lines`);
+    else if (lines.slice(1).some((l) => !/^\s/.test(l))) problems.push(`${name}: indent the entry's continuation lines`);
     const entry = lines.map((l) => l.trim()).join(' ');
     if (entry.length > MAX_ENTRY) problems.push(`${name}: entry is ${entry.length} characters (max ${MAX_ENTRY}); move the detail to the PR`);
   }
