@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRange } from './node-range.mjs';
-import { changelogProblems } from './release.mjs';
+import { changelogProblems, FRAGMENT_DIR, FRAGMENT_DIR_EXTRAS, fragmentProblems } from './release.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const errors = [];
@@ -105,10 +105,17 @@ if (marketplace && plugin) {
     }
   }
 }
-// Unreleased changelog entries stay short: they become the release summary, and
-// the detail belongs in the PR, which the GitHub release lists (see release.mjs).
+// Unreleased changes are one file each in changelog.d/, so PRs do not conflict in
+// CHANGELOG.md. Entries stay short: the detail belongs in the PR, which the GitHub
+// release lists (see release.mjs).
 if (existsSync(join(root, 'CHANGELOG.md'))) {
   for (const problem of changelogProblems(read('CHANGELOG.md'))) fail(`CHANGELOG.md: ${problem}`);
+}
+if (existsSync(join(root, FRAGMENT_DIR))) {
+  const fragments = readdirSync(join(root, FRAGMENT_DIR))
+    .filter((name) => !FRAGMENT_DIR_EXTRAS.includes(name))
+    .map((name) => ({ name, text: read(`${FRAGMENT_DIR}/${name}`) }));
+  for (const problem of fragmentProblems(fragments)) fail(`${FRAGMENT_DIR}/${problem}`);
 }
 for (const f of ['LICENSE', 'NOTICE', 'CHANGELOG.md', 'SECURITY.md', '.claude-plugin/icon.png']) {
   if (!existsSync(join(root, f))) fail(`${f}: missing (needed for publishing)`);

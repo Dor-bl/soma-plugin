@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // Tests for scripts/release.mjs: version bump, badge, changelog cut and release notes.
 import assert from 'node:assert/strict';
-import { bumpBadge, bumpManifest, changelogProblems, changelogSection, compareVersions, cutChangelog, isValidDate, isValidSemver, keepEol, MAX_ENTRY, promoteProblem, releaseBranch, releaseNotes, sectionSummary } from './release.mjs';
+import { bumpBadge, bumpManifest, changelogProblems, changelogSection, compareVersions, cutChangelog, fragmentGroups, fragmentProblems, isValidDate, isValidSemver, keepEol, MAX_ENTRY, promoteProblem, releaseBranch, releaseNotes, sectionSummary } from './release.mjs';
 
 let passed = 0;
+const FRAGMENTS = [{ name: 'new-thing.added.md', text: '- New thing (#2)\n' }];
+const cut = (text, opts = {}) => cutChangelog(text, '0.2.0', '2026-11-20', { fragments: FRAGMENTS, ...opts });
+
 const test = (name, fn) => {
   fn();
   passed++;
@@ -17,10 +20,6 @@ Intro.
 ## [Unreleased]
 
 One new thing.
-
-### Added
-
-- New thing
 
 ## [0.1.0] - not tagged
 
@@ -75,22 +74,45 @@ test('bumpBadge rewrites the version badge only', () => {
   assert.match(bumpBadge(rc, '1.0.0'), /badge\/version-1\.0\.0-blue\.svg/);
 });
 
-test('cutChangelog moves Unreleased entries under a dated heading', () => {
-  const out = cutChangelog(CHANGELOG, '0.2.0', '2026-11-20');
-  assert.match(out, /## \[Unreleased\]\n\n## \[0\.2\.0\] - 2026-11-20\n\nOne new thing\.\n\n### Added\n\n- New thing\n\n## \[0\.1\.0\]/);
-  assert.deepEqual(changelogSection(out, '0.2.0'), { body: 'One new thing.\n\n### Added\n\n- New thing', date: '2026-11-20' });
+test('cutChangelog builds the dated section from the summary under Unreleased and the fragments', () => {
+  const out = cut(CHANGELOG);
+  assert.match(out, /## \[Unreleased\]\n\n## \[0\.2\.0\] - 2026-11-20\n\nOne new thing\.\n\n### Added\n\n- New thing \(#2\)\n\n## \[0\.1\.0\]/);
+  assert.deepEqual(changelogSection(out, '0.2.0'), { body: 'One new thing.\n\n### Added\n\n- New thing (#2)', date: '2026-11-20' });
+  assert.deepEqual(changelogProblems(out), [], 'Unreleased is empty after the cut');
+});
+
+test('cutChangelog takes --summary over the text under Unreleased', () => {
+  const out = cut(CHANGELOG, { summary: 'From the flag.' });
+  assert.deepEqual(changelogSection(out, '0.2.0').body, 'From the flag.\n\n### Added\n\n- New thing (#2)');
+  assert.ok(!out.includes('One new thing.'), 'the old summary leaves Unreleased');
+  const bare = CHANGELOG.replace('One new thing.\n\n', '');
+  assert.match(cut(bare, { summary: 'Flag only.' }), /## \[0\.2\.0\] - 2026-11-20\n\nFlag only\.\n/);
+});
+
+test('cutChangelog orders groups and entries, and normalizes CRLF fragments', () => {
+  const fragments = [
+    { name: 'z.fixed.md', text: '- Fix (#9)\r\n' },
+    { name: 'b.added.md', text: '- Later (#12)\n' },
+    { name: 'a.added.md', text: '- Earlier (#3)\n' },
+    { name: 'tooling.contributors.md', text: '- Script (#5)' },
+    { name: 'c.added.md', text: '- No number\n' },
+    { name: 'y.changed.md', text: '- Wrapped (#4)\r\n  over two lines\r\n' },
+  ];
+  assert.equal(fragmentGroups(fragments),
+    '### Added\n\n- Earlier (#3)\n- Later (#12)\n- No number\n\n### Changed\n\n- Wrapped (#4)\n  over two lines\n\n### Fixed\n\n- Fix (#9)\n\n### For contributors\n\n- Script (#5)');
 });
 
 test('cutChangelog dates a heading prepared earlier and leaves Unreleased alone', () => {
   const prepared = CHANGELOG.replace('## [Unreleased]\n', '## [Unreleased]\n\n## [0.2.0] - not yet tagged\n');
   const out = cutChangelog(prepared, '0.2.0', '2026-11-20');
+  assert.ok(out.includes('One new thing.'));
   assert.match(out, /## \[Unreleased\]\n\n## \[0\.2\.0\] - 2026-11-20\n/);
   assert.equal(out.match(/## \[0\.2\.0\]/g).length, 1);
 });
 
-test('cutChangelog refuses an empty Unreleased section', () => {
-  const empty = CHANGELOG.replace('One new thing.\n\n### Added\n\n- New thing\n\n', '');
-  assert.throws(() => cutChangelog(empty, '0.2.0', '2026-11-20'), /nothing under Unreleased/);
+test('cutChangelog refuses a release with no fragments', () => {
+  assert.throws(() => cut(CHANGELOG, { fragments: [] }), /nothing in changelog\.d\//);
+  assert.throws(() => cutChangelog(CHANGELOG, '0.2.0', '2026-11-20'), /nothing in changelog\.d\//);
 });
 
 test('changelogSection reports undated headings, invalid dates and missing versions', () => {
@@ -102,8 +124,8 @@ test('changelogSection reports undated headings, invalid dates and missing versi
 
 test('keepEol cuts a CRLF changelog without extra lines and keeps CRLF', () => {
   const crlf = CHANGELOG.replace(/\n/g, '\r\n');
-  const out = keepEol(crlf, (t) => cutChangelog(t, '0.2.0', '2026-11-20'));
-  assert.equal(out, cutChangelog(CHANGELOG, '0.2.0', '2026-11-20').replace(/\n/g, '\r\n'));
+  const out = keepEol(crlf, (t) => cut(t));
+  assert.equal(out, cut(CHANGELOG).replace(/\n/g, '\r\n'));
   assert.ok(!/(^|[^\r])\n/.test(out), 'no bare LF');
 });
 
@@ -117,7 +139,7 @@ test('releaseBranch names the branch after the version', () => {
 
 test('promoteProblem allows only a dated, newer version that is on develop', () => {
   const m = (v) => JSON.stringify({ name: 'soma', version: v }, null, 2);
-  const dated = cutChangelog(CHANGELOG, '0.2.0', '2026-11-20');
+  const dated = cut(CHANGELOG);
   assert.equal(promoteProblem('0.2.0', m('0.2.0'), m('0.1.0'), dated), null);
   assert.equal(promoteProblem('0.2.0', m('0.2.0'), m('0.1.0'), dated.replace(/\n/g, '\r\n')), null);
   assert.match(promoteProblem('0.2.0', m('0.1.0'), m('0.1.0'), dated), /merge the release PR into develop first/);
@@ -128,9 +150,10 @@ test('promoteProblem allows only a dated, newer version that is on develop', () 
   assert.match(promoteProblem('0.2.0', m('0.2.0'), m('0.1.0'), empty), /empty 0\.2\.0 section/);
 });
 
-test('cutChangelog refuses Unreleased entries without a summary line', () => {
+test('cutChangelog refuses a release without a summary', () => {
   const bare = CHANGELOG.replace('One new thing.\n\n', '');
-  assert.throws(() => cutChangelog(bare, '0.2.0', '2026-11-20'), /one-line summary/);
+  assert.throws(() => cut(bare), /no release summary: pass --summary/);
+  assert.throws(() => cut(bare, { summary: '  ' }), /no release summary/);
 });
 
 test('sectionSummary returns the text above the first heading or entry', () => {
@@ -147,29 +170,38 @@ test('releaseNotes uses the summary, or the whole older section, and links the c
   assert.match(releaseNotes({ body: '### Added\n\n- First thing' }, '0.1.0', repo), /^### Added\n\n- First thing\n\nDetails: /);
 });
 
-test('changelogProblems flags long entries, a long summary and blank lines inside a list', () => {
+test('changelogProblems refuses entries under Unreleased and a long summary', () => {
   assert.deepEqual(changelogProblems(CHANGELOG), []);
   assert.deepEqual(changelogProblems(CHANGELOG.replace(/\n/g, '\r\n')), []);
   const long = 'x'.repeat(MAX_ENTRY);
-  assert.match(changelogProblems(CHANGELOG.replace('- New thing', `- ${long}`)).join(), /characters \(max 300\)/);
   assert.match(changelogProblems(CHANGELOG.replace('One new thing.', `${long}.`)).join(), /summary is 301 characters/);
-  assert.match(changelogProblems(CHANGELOG.replace('- New thing\n', '- New thing\n\n- Other thing\n')).join(), /blank line between Unreleased entries/);
+  assert.match(changelogProblems(CHANGELOG.replace('One new thing.\n', 'One new thing.\n\n- New thing\n')).join(), /move each to its own changelog\.d\//);
+  assert.match(changelogProblems(CHANGELOG.replace('One new thing.\n', 'One new thing.\n\n### Added\n')).join(), /move each to its own changelog\.d\//);
   assert.deepEqual(changelogProblems(CHANGELOG.replace('- First thing', `- ${long}`)), [], 'released sections are not checked');
   assert.deepEqual(changelogProblems('# Changelog\n'), ['"## [Unreleased]" heading not found']);
-  const wrapped = `- ${'x'.repeat(160)}\n  ${'y'.repeat(180)}`;
-  assert.match(changelogProblems(CHANGELOG.replace('- New thing', wrapped)).join(), /entry is 343 characters/);
-  assert.match(changelogProblems(CHANGELOG.replace('- New thing\n', '- New thing\n  wrapped\n\n- Other thing\n')).join(), /blank line between Unreleased entries/);
-  assert.deepEqual(changelogProblems(CHANGELOG.replace('- New thing\n', '- New thing\n  wrapped\n- Other thing\n')), []);
-  for (const gap of ['\n\n\n', '\n  \n', '\n \n\n']) {
-    assert.equal(changelogProblems(CHANGELOG.replace('- New thing\n', `- New thing${gap}- Other thing\n`)).length, 1, JSON.stringify(gap));
-  }
 });
 
-test('cutChangelog refuses Unreleased content that breaks the style rules', () => {
-  const long = CHANGELOG.replace('One new thing.', `${'x'.repeat(MAX_ENTRY)}.`);
-  assert.throws(() => cutChangelog(long, '0.2.0', '2026-11-20'), /summary is 301 characters/);
-  const wrapped = CHANGELOG.replace('- New thing', `- ${'x'.repeat(160)}\n  ${'y'.repeat(180)}`);
-  assert.throws(() => cutChangelog(wrapped, '0.2.0', '2026-11-20'), /entry is 343 characters/);
+test('fragmentProblems checks names, groups and that each file is one short entry', () => {
+  assert.deepEqual(fragmentProblems(FRAGMENTS), []);
+  assert.deepEqual(fragmentProblems([{ name: 'a.fixed.md', text: '- One (#1)\r\n  wrapped\r\n' }]), []);
+  const one = (name, text = '- Entry (#1)\n') => fragmentProblems([{ name, text }]).join();
+  assert.match(one('123.md'), /name it <slug>\.<group>\.md/);
+  assert.match(one('Env.added.md'), /name it/);
+  assert.match(one('notes.txt'), /name it/);
+  assert.match(one('a.feature.md'), /unknown group "feature"/);
+  assert.match(one('a.added.md', 'Entry (#1)'), /start the entry with "- "/);
+  assert.match(one('a.added.md', '- One (#1)\n- Two (#2)\n'), /one entry per file/);
+  assert.match(one('a.added.md', '- One (#1)\n\n- Two (#2)\n'), /without blank lines/);
+  assert.match(one('a.added.md', `- ${'x'.repeat(MAX_ENTRY)}`), /entry is 302 characters \(max 300\)/);
+  assert.match(one('a.added.md', `- ${'x'.repeat(160)}\n  ${'y'.repeat(180)}`), /entry is 343 characters/);
+  assert.match(one('a.added.md', ''), /start the entry/);
+});
+
+test('cutChangelog refuses a summary or fragments that break the style rules', () => {
+  assert.throws(() => cut(CHANGELOG.replace('One new thing.', `${'x'.repeat(MAX_ENTRY)}.`)), /summary is 301 characters/);
+  assert.throws(() => cut(CHANGELOG, { summary: 'x'.repeat(MAX_ENTRY + 1) }), /summary is 301 characters/);
+  assert.throws(() => cut(CHANGELOG, { fragments: [{ name: 'a.feature.md', text: '- X (#1)' }] }), /changelog\.d\/a\.feature\.md: unknown group/);
+  assert.throws(() => cut(CHANGELOG.replace('One new thing.\n', 'One new thing.\n\n- Old style\n')), /move each to its own changelog\.d\//);
 });
 
 console.log(`✔ All ${passed} release tests passed`);
