@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests for scripts/release.mjs: version bump, badge, changelog cut and release notes.
 import assert from 'node:assert/strict';
-import { bumpBadge, bumpManifest, changelogProblems, changelogSection, compareVersions, cutChangelog, fragmentGroups, fragmentProblems, isValidDate, isValidSemver, keepEol, MAX_ENTRY, promoteProblem, releaseBranch, releaseNotes, sectionSummary } from './release.mjs';
+import { bumpBadge, bumpManifest, changelogProblems, changelogSection, compareVersions, cutChangelog, fragmentGroups, fragmentProblems, isFragmentFile, isValidDate, isValidSemver, keepEol, MAX_ENTRY, promoteProblem, releaseBranch, releaseNotes, sectionSummary } from './release.mjs';
 
 let passed = 0;
 const FRAGMENTS = [{ name: 'new-thing.added.md', text: '- New thing (#2)\n' }];
@@ -110,9 +110,24 @@ test('cutChangelog dates a heading prepared earlier and leaves Unreleased alone'
   assert.equal(out.match(/## \[0\.2\.0\]/g).length, 1);
 });
 
-test('cutChangelog refuses a release with no fragments', () => {
-  assert.throws(() => cut(CHANGELOG, { fragments: [] }), /nothing in changelog\.d\//);
-  assert.throws(() => cutChangelog(CHANGELOG, '0.2.0', '2026-11-20'), /nothing in changelog\.d\//);
+test('cutChangelog releases a summary alone when there are no fragments', () => {
+  const out = cut(CHANGELOG, { fragments: [] });
+  assert.match(out, /## \[Unreleased\]\n\n## \[0\.2\.0\] - 2026-11-20\n\nOne new thing\.\n\n## \[0\.1\.0\]/);
+  assert.deepEqual(changelogSection(out, '0.2.0'), { body: 'One new thing.', date: '2026-11-20' });
+  const bare = CHANGELOG.replace('One new thing.\n\n', '');
+  assert.throws(() => cutChangelog(bare, '0.2.0', '2026-11-20'), /no release summary/);
+});
+
+test('cutChangelog refuses headings and entries in the summary', () => {
+  assert.throws(() => cut(CHANGELOG, { summary: 'First.\n## [Other]\nMore.' }), /plain sentences/);
+  assert.throws(() => cut(CHANGELOG, { summary: 'First.\n### Added' }), /plain sentences/);
+  assert.throws(() => cut(CHANGELOG, { summary: 'First.\n- An entry' }), /plain sentences/);
+  assert.ok(cut(CHANGELOG, { summary: 'Two lines,\nwrapped.' }).includes('Two lines,\nwrapped.'));
+});
+
+test('isFragmentFile skips the README, dotfiles and OS thumbnails', () => {
+  assert.ok(isFragmentFile('env-header.added.md'));
+  for (const name of ['README.md', '.DS_Store', '.gitkeep', 'Thumbs.db']) assert.equal(isFragmentFile(name), false, name);
 });
 
 test('changelogSection reports undated headings, invalid dates and missing versions', () => {

@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRange } from './node-range.mjs';
-import { changelogProblems, FRAGMENT_DIR, FRAGMENT_DIR_EXTRAS, fragmentProblems } from './release.mjs';
+import { changelogProblems, FRAGMENT_DIR, fragmentProblems, isFragmentFile } from './release.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const errors = [];
@@ -113,7 +113,7 @@ if (existsSync(join(root, 'CHANGELOG.md'))) {
 }
 if (existsSync(join(root, FRAGMENT_DIR))) {
   const fragments = readdirSync(join(root, FRAGMENT_DIR))
-    .filter((name) => !FRAGMENT_DIR_EXTRAS.includes(name))
+    .filter(isFragmentFile)
     .map((name) => ({ name, text: read(`${FRAGMENT_DIR}/${name}`) }));
   for (const problem of fragmentProblems(fragments)) fail(`${FRAGMENT_DIR}/${problem}`);
 }

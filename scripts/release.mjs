@@ -101,8 +101,9 @@ export const GROUPS = {
   contributors: 'For contributors',
 };
 const FRAGMENT_NAME = /^([a-z0-9][a-z0-9-]*)\.([a-z]+)\.md$/;
-// Files in changelog.d/ that are not fragments
-export const FRAGMENT_DIR_EXTRAS = ['README.md'];
+// Files in changelog.d/ that are not fragments: its README, dotfiles (.DS_Store,
+// .gitkeep) and Windows thumbnails
+export const isFragmentFile = (name) => name !== 'README.md' && name !== 'Thumbs.db' && !name.startsWith('.');
 
 // Problems with fragments given as [{ name, text }]: the name's form and group,
 // and that the file holds exactly one entry of at most MAX_ENTRY characters.
@@ -166,11 +167,14 @@ export function cutChangelog(text, version, date, { fragments = [], summary = ''
   // Checked here because check-plugin.mjs, run after the cut, does not see them
   const problems = [...changelogProblems(text), ...fragmentProblems(fragments).map((p) => `${FRAGMENT_DIR}/${p}`)];
   if (problems.length) throw new Error(problems.join('; '));
-  if (!fragments.length) throw new Error(`nothing in ${FRAGMENT_DIR}/ to release`);
   const intro = summary.trim() || text.slice(bounds.start, bounds.end).trim();
   if (!intro) throw new Error('no release summary: pass --summary "<one or two sentences>", or write it under "## [Unreleased]" in CHANGELOG.md');
+  // A heading or entry in the summary would end the section or split it
+  if (/^(#|- )/m.test(intro)) throw new Error('the release summary must be plain sentences, without "#" headings or "- " entries');
   if (intro.length > MAX_ENTRY) throw new Error(`the release summary is ${intro.length} characters; keep it under ${MAX_ENTRY}`);
-  return `${text.slice(0, bounds.start)}\n${dated}\n\n${intro}\n\n${fragmentGroups(fragments)}\n\n${text.slice(bounds.end)}`;
+  // With no fragments (only internal changes) the section is the summary alone
+  const groups = fragments.length ? `${fragmentGroups(fragments)}\n\n` : '';
+  return `${text.slice(0, bounds.start)}\n${dated}\n\n${intro}\n\n${groups}${text.slice(bounds.end)}`;
 }
 
 // The section's text under its heading, and the heading's date (null if undated or invalid).
@@ -309,7 +313,7 @@ function main(argv) {
   const prepared = heading(version).test(changelog);
   const fragmentDir = path(FRAGMENT_DIR);
   const fragments = prepared || !existsSync(fragmentDir) ? [] : readdirSync(fragmentDir)
-    .filter((name) => !FRAGMENT_DIR_EXTRAS.includes(name))
+    .filter(isFragmentFile)
     .map((name) => ({ name, text: readFileSync(join(fragmentDir, name), 'utf8') }));
 
   // The Codex manifest carries the same version (check-plugin.mjs fails when they differ)
