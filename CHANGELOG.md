@@ -6,16 +6,6 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 `run-manual-test` reports now open with the device, OS, app version and date of the run, and the README says how to update SOMA in Codex.
 
-### Added
-
-- **Environment header in `run-manual-test` reports**: engine, device model and OS version as the session reports them, local or remote, the app ID and version, and the date, with "not known" instead of a guess. `bug-report` can reuse it for its Environment line. (#129)
-- **`bug-report` Regression and Workaround fields** (optional): last working and first broken build, and a workaround, filled only from what the tester observed and otherwise left out, never guessed. (#122)
-- **Repeat runs in `run-manual-test`**: ask for 2 to 5 runs of a case to spot flaky steps. Each run gets its own session and Cleanup; the report counts each step's results and gives `bug-report` the observed frequency. (#137)
-
-### Changed
-
-- **Updating SOMA in Codex.** The README says how to move Codex to a new SOMA version (remove and add the plugin) and to start a new session after the first `appium-mcp` install. (#127)
-
 ## [0.5.0] - 2026-11-25
 
 The Windows first-start install now survives a tree kill of the server, and GitHub releases get shorter notes.
