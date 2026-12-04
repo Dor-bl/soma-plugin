@@ -1,0 +1,1 @@
+- **Real-device iOS: WebDriverAgent downloads again.** `appium-mcp` is bumped from 1.97.1 to 2.1.4, which fetches WDA through the XCUITest driver instead of the archived repo that returned 404. (#97)

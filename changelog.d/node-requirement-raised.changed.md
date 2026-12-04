@@ -1,0 +1,1 @@
+- **Node.js requirement raised** to 22.23.4+ within Node 22, 24.22.1+ within Node 24, or 26.12.1+ (`appium-mcp` 2.1.4 needs it); Node 23 and 25 are not supported. (#97)
