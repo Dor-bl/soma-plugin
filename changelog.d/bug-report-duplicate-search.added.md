@@ -1,0 +1,1 @@
+- **`bug-report` suggests duplicate searches**: after the draft, 2 to 4 short search strings to paste into the tracker to check for an existing report before filing. (#140)
