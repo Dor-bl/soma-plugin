@@ -1,0 +1,1 @@
+- **`write-test-case` output formats**: Markdown (default), Jira wiki markup or plain text, as `bug-report` already offers. The tester names the format in chat, never the story or ticket, and every format still runs with `run-manual-test`. (#120)
