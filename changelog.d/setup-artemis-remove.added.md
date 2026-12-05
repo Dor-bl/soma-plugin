@@ -1,0 +1,1 @@
+- **Remove Artemis with `/soma:artemis remove`.** `setup-artemis` uninstalls the helper app, removes the local registration and lists the folders left for you to delete, asking before each step. (#135)
