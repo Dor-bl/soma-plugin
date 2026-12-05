@@ -11,6 +11,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 - Platform: Android or iOS
 - App under test: package/bundle ID, or local path to the .apk/.app/.ipa
 - Test steps with expected results
+- Only if the tester asks in chat to run the case more than once (a flaky-step check): read `${CLAUDE_PLUGIN_ROOT}/skills/run-manual-test/repeat.md` and follow it as well
 
 ## Engine
 - Use Appium unless the tester asks for another engine. For an Android run on a local device, the tools under "Appium tools" below are all you need: do not read the backend files first.

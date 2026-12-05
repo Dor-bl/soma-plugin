@@ -1,0 +1,1 @@
+- **Repeat runs in `run-manual-test`**: ask for 2 to 5 runs of a case to spot flaky steps. Each run gets its own session and Cleanup; the report counts each step's results and gives `bug-report` the observed frequency. (#137)
