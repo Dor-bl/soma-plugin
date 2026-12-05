@@ -1,0 +1,1 @@
+- **`check-setup` validates app maps.** With `app_map_dir` set, it warns about a map with an XPath or other unsupported locator, a duplicate locator, a missing `appVersion` or a name that does not match its `app` or `platform`, and reports counts only, never map contents. (#136)
