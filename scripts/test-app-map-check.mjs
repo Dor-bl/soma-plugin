@@ -12,6 +12,7 @@ const script = fileURLToPath(new URL('./app-map-check.mjs', import.meta.url));
 assert.deepEqual(parseMapName('com.example.shop.android.en-US.json'), { app: 'com.example.shop', platform: 'android', locale: 'en-US' });
 assert.deepEqual(parseMapName('com.apple.Preferences.ios.en_GB.json'), { app: 'com.apple.Preferences', platform: 'ios', locale: 'en_GB' });
 assert.deepEqual(parseMapName('com.android.settings.android.nl.json'), { app: 'com.android.settings', platform: 'android', locale: 'nl' });
+assert.deepEqual(parseMapName('com.example.shop.android.en-US-u-nu-latn.json'), { app: 'com.example.shop', platform: 'android', locale: 'en-US-u-nu-latn' }, 'BCP 47 singleton extension');
 for (const bad of ['shop.android.en-US.json', 'com.example.shop.web.en-US.json', 'com.example.shop.android.json', 'notes.json', 'com.example.shop.android.en-US.json.bak']) {
   assert.equal(parseMapName(bad), null, bad);
 }

@@ -18,7 +18,7 @@ export const MAX_BYTES = 1024 * 1024;
 const MAX_NAME = 120;
 
 // <package-or-bundleId>.<android|ios>.<locale>.json
-const NAME = /^([A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+)\.(android|ios)\.([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*)\.json$/;
+const NAME = /^([A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+)\.(android|ios)\.([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*)\.json$/;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
