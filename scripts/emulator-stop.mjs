@@ -41,17 +41,26 @@ export function killOutcome({ ok, out }) {
   return 'unclear';
 }
 
-// After an unclear kill: whether the emulator left adb's online devices within graceMs.
-// isOnline() is true while adb lists it as `device`, false once it is offline or gone, and
-// null when `adb devices` fails, which never counts as gone. Checks at least once, and once
-// more at the deadline.
+// After an unclear kill: 'left' once the emulator leaves adb's online devices within graceMs,
+// 'online' when it was still online at the last read that worked, 'unknown' when no
+// `adb devices` read worked. isOnline() is true while adb lists it as `device`, false once it
+// is offline or gone, and null when `adb devices` fails: a failed read counts neither as gone
+// nor as online, so it never triggers a second shutdown command. Checks at least once, and
+// once more at the deadline.
 export async function leftAdb({ isOnline, graceMs = KILL_GRACE_MS, intervalMs = 500, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const started = now();
+  let known = null;
+  const check = () => {
+    const reading = isOnline();
+    if (reading !== null) known = reading;
+    return reading === false;
+  };
   while (now() - started < graceMs) {
-    if (isOnline() === false) return true;
+    if (check()) return 'left';
     await sleep(intervalMs);
   }
-  return isOnline() === false;
+  if (check()) return 'left';
+  return known === true ? 'online' : 'unknown';
 }
 
 // adb: { ok, serials } from `adb devices`; proc: true / false / null (process list unreadable).

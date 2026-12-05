@@ -152,7 +152,12 @@ if (args[0] === '--stop') {
         return serial === target && state === 'device';
       });
     };
-    if (outcome === 'refused' || (outcome === 'unclear' && !(await leftAdb({ isOnline })))) {
+    // A second shutdown command only on a refusal or a successful read showing it still
+    // online; if adb can't be read, the wait below reports that instead
+    const after = outcome === 'unclear' ? await leftAdb({ isOnline }) : null;
+    if (after === 'unknown') {
+      console.log(`  adb emu kill gave no answer and adb devices could not be read; not powering off`);
+    } else if (outcome === 'refused' || after === 'online') {
       const why = outcome === 'refused' ? 'was refused' : `gave no answer and ${target} was still online after ${KILL_GRACE_MS / 1000}s`;
       console.log(`  adb emu kill ${why}; powering off with adb shell reboot -p`);
       exec(ADB, ['-s', target, 'shell', 'reboot', '-p'], 10_000);

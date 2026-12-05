@@ -31,30 +31,40 @@ await test('killOutcome calls empty output unclear: a dropped connection, or a k
   assert.equal(killOutcome({ ok: true, out: '\r\n' }), 'unclear');
 });
 
-await test('leftAdb is true as soon as the emulator is offline or gone', async () => {
+// Runs leftAdb on a fake clock with the given isOnline readings (the last one repeats)
+const runLeftAdb = async (readings, graceMs = 10_000) => {
   let t = 0;
   let i = 0;
-  const readings = [true, true, false];
-  const left = await leftAdb({ isOnline: () => readings[i++], graceMs: 10_000, now: () => t, sleep: async (ms) => { t += ms; } });
-  assert.equal(left, true);
-  assert.equal(i, 3);
+  const result = await leftAdb({ isOnline: () => readings[Math.min(i++, readings.length - 1)], graceMs, intervalMs: 500, now: () => t, sleep: async (ms) => { t += ms; } });
+  return { result, calls: i, t };
+};
+
+await test('leftAdb is left as soon as the emulator is offline or gone', async () => {
+  const { result, calls, t } = await runLeftAdb([true, null, true, false]);
+  assert.equal(result, 'left');
+  assert.equal(calls, 4);
   assert.ok(t < 10_000);
 });
 
-await test('leftAdb is false when it stays online, and a failed adb read never counts as gone', async () => {
-  for (const reading of [true, null]) {
-    let t = 0;
-    let i = 0;
-    const left = await leftAdb({ isOnline: () => (i++, reading), graceMs: 10_000, intervalMs: 500, now: () => t, sleep: async (ms) => { t += ms; } });
-    assert.equal(left, false, String(reading));
-    assert.equal(i, 21, 'checks every 500 ms and once at the deadline');
-  }
+await test('leftAdb is online only when a read that worked showed it online', async () => {
+  const stays = await runLeftAdb([true]);
+  assert.equal(stays.result, 'online');
+  assert.equal(stays.calls, 21, 'checks every 500 ms and once at the deadline');
+  // A later failed read does not hide an earlier successful one
+  assert.equal((await runLeftAdb([true, null])).result, 'online');
+  assert.equal((await runLeftAdb([null, null, true, null])).result, 'online');
+});
+
+await test('leftAdb is unknown, never online or left, when every adb read failed', async () => {
+  const { result, calls } = await runLeftAdb([null]);
+  assert.equal(result, 'unknown');
+  assert.equal(calls, 21);
 });
 
 await test('leftAdb checks once at the deadline even with no grace left', async () => {
-  let i = 0;
-  assert.equal(await leftAdb({ isOnline: () => (i++, false), graceMs: 0, now: () => 0, sleep: async () => {} }), true);
-  assert.equal(i, 1);
+  assert.deepEqual(await runLeftAdb([false], 0), { result: 'left', calls: 1, t: 0 });
+  assert.equal((await runLeftAdb([null], 0)).result, 'unknown');
+  assert.equal((await runLeftAdb([true], 0)).result, 'online');
 });
 
 await test('commandRunsAvd sees both ways to name an AVD, and only that AVD', () => {
