@@ -19,7 +19,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
-import { commandRunsAvd, killAccepted, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 const isWindows = process.platform === 'win32';
 const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
@@ -140,9 +140,21 @@ if (args[0] === '--stop') {
   for (const target of targets) {
     console.log(`stopping: ${target} (${name})`);
     // `adb emu kill` asks the emulator to exit through its console; if the console refuses
-    // (auth), power the guest off instead, which also ends the emulator process
-    if (!killAccepted(exec(ADB, ['-s', target, 'emu', 'kill'], 10_000))) {
-      console.log(`  adb emu kill was not accepted; powering off with adb shell reboot -p`);
+    // (auth), power the guest off instead, which also ends the emulator process. When adb
+    // prints nothing, first give the emulator a few seconds to leave adb: that is also what a
+    // kill that worked looks like while the console auth token file is empty.
+    const outcome = killOutcome(exec(ADB, ['-s', target, 'emu', 'kill'], 10_000));
+    const isOnline = () => {
+      const devices = exec(ADB, ['devices']);
+      if (!devices.ok) return null;
+      return devices.out.split(/\r?\n/).some((l) => {
+        const [serial, state] = l.trim().split(/\s+/);
+        return serial === target && state === 'device';
+      });
+    };
+    if (outcome === 'refused' || (outcome === 'unclear' && !(await leftAdb({ isOnline })))) {
+      const why = outcome === 'refused' ? 'was refused' : `gave no answer and ${target} was still online after ${KILL_GRACE_MS / 1000}s`;
+      console.log(`  adb emu kill ${why}; powering off with adb shell reboot -p`);
       exec(ADB, ['-s', target, 'shell', 'reboot', '-p'], 10_000);
     }
   }

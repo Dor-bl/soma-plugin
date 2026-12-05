@@ -26,11 +26,32 @@ export function commandRunsAvd(line, name) {
     && new RegExp(`(^|\\s)(-avd\\s+"?|"?@)${escaped}"?(\\s|$)`).test(line);
 }
 
-// Whether `adb emu kill` was accepted. adb exits 0 even when the console refuses the command
-// (it prints `KO: ...`) or drops the connection (it prints nothing), so the exit code alone
-// would hide a refusal: require the console's own `OK` line.
-export function killAccepted({ ok, out }) {
-  return ok && /^OK\b/m.test(out);
+export const KILL_GRACE_MS = 10_000;
+
+// What `adb emu kill` did, from its exit code and output: 'accepted' on the console's own `OK`
+// line; 'refused' on a `KO` line or when adb itself failed; 'unclear' when adb exits 0 with
+// neither. adb exits 0 even when the console refuses, so the exit code alone would hide a
+// refusal. Empty output is what adb prints when the console drops the connection, and also,
+// on a real emulator (Android 11 image, adb 35, Windows), after a kill that worked while
+// ~/.emulator_console_auth_token is empty: check whether the emulator went away before
+// treating it as refused.
+export function killOutcome({ ok, out }) {
+  if (ok && /^OK\b/m.test(out)) return 'accepted';
+  if (!ok || /^KO\b/m.test(out)) return 'refused';
+  return 'unclear';
+}
+
+// After an unclear kill: whether the emulator left adb's online devices within graceMs.
+// isOnline() is true while adb lists it as `device`, false once it is offline or gone, and
+// null when `adb devices` fails, which never counts as gone. Checks at least once, and once
+// more at the deadline.
+export async function leftAdb({ isOnline, graceMs = KILL_GRACE_MS, intervalMs = 500, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const started = now();
+  while (now() - started < graceMs) {
+    if (isOnline() === false) return true;
+    await sleep(intervalMs);
+  }
+  return isOnline() === false;
 }
 
 // adb: { ok, serials } from `adb devices`; proc: true / false / null (process list unreadable).

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests for scripts/emulator-stop.mjs: `--stop` argument parsing and the stopped/running/unknown decision.
 import assert from 'node:assert/strict';
-import { commandRunsAvd, DEFAULT_STOP_SECONDS, killAccepted, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, DEFAULT_STOP_SECONDS, killOutcome, leftAdb, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -16,14 +16,45 @@ await test('parseStopArgs takes a name and an optional positive timeout', () => 
   assert.deepEqual(parseStopArgs(['Pixel_6', '--timeout', '1.5']), { name: 'Pixel_6', timeoutMs: 1_500 });
 });
 
-await test('killAccepted needs the OK line: adb exits 0 even when the console refuses', () => {
-  assert.ok(killAccepted({ ok: true, out: 'OK: killing emulator, bye bye' }));
-  // What adb 35 prints (exit 0) for a console that refuses, and for one that drops the connection
-  assert.ok(!killAccepted({ ok: true, out: "KO: unknown command, try 'help'" }));
-  assert.ok(!killAccepted({ ok: true, out: 'KO: not allowed' }));
-  assert.ok(!killAccepted({ ok: true, out: '' }));
+await test('killOutcome needs the OK line: adb exits 0 even when the console refuses', () => {
+  assert.equal(killOutcome({ ok: true, out: 'OK: killing emulator, bye bye' }), 'accepted');
+  // What adb 35 prints (exit 0) for a console that refuses
+  assert.equal(killOutcome({ ok: true, out: "KO: unknown command, try 'help'" }), 'refused');
+  assert.equal(killOutcome({ ok: true, out: 'KO: not allowed' }), 'refused');
   // adb itself failed (no console port, timeout)
-  assert.ok(!killAccepted({ ok: false, out: '' }));
+  assert.equal(killOutcome({ ok: false, out: '' }), 'refused');
+  assert.equal(killOutcome({ ok: false, out: 'OK: killing emulator, bye bye' }), 'refused');
+});
+
+await test('killOutcome calls empty output unclear: a dropped connection, or a kill that worked with an empty token file', () => {
+  assert.equal(killOutcome({ ok: true, out: '' }), 'unclear');
+  assert.equal(killOutcome({ ok: true, out: '\r\n' }), 'unclear');
+});
+
+await test('leftAdb is true as soon as the emulator is offline or gone', async () => {
+  let t = 0;
+  let i = 0;
+  const readings = [true, true, false];
+  const left = await leftAdb({ isOnline: () => readings[i++], graceMs: 10_000, now: () => t, sleep: async (ms) => { t += ms; } });
+  assert.equal(left, true);
+  assert.equal(i, 3);
+  assert.ok(t < 10_000);
+});
+
+await test('leftAdb is false when it stays online, and a failed adb read never counts as gone', async () => {
+  for (const reading of [true, null]) {
+    let t = 0;
+    let i = 0;
+    const left = await leftAdb({ isOnline: () => (i++, reading), graceMs: 10_000, intervalMs: 500, now: () => t, sleep: async (ms) => { t += ms; } });
+    assert.equal(left, false, String(reading));
+    assert.equal(i, 21, 'checks every 500 ms and once at the deadline');
+  }
+});
+
+await test('leftAdb checks once at the deadline even with no grace left', async () => {
+  let i = 0;
+  assert.equal(await leftAdb({ isOnline: () => (i++, false), graceMs: 0, now: () => 0, sleep: async () => {} }), true);
+  assert.equal(i, 1);
 });
 
 await test('commandRunsAvd sees both ways to name an AVD, and only that AVD', () => {
