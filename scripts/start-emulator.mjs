@@ -1,19 +1,25 @@
 #!/usr/bin/env node
-// Lists Android emulators, or starts one and watches it boot. Used by the start-device skill.
+// Lists Android emulators, starts one and watches it boot, or stops one. Used by the
+// start-device skill.
 //
 //   node start-emulator.mjs --list
 //   node start-emulator.mjs <avd> [--cold] [--gpu <mode>] [--timeout <seconds>]
+//   node start-emulator.mjs --stop <avd> [--timeout <seconds>]
 //
 // The emulator is started detached and keeps running after this script exits. If the AVD
 // is already running (or still starting), the script waits for that instance instead.
 // Exit codes: 0 booted, 1 emulator exited before boot (crash), 2 timed out (still running),
 // 3 usage/setup error, including startup flags for an AVD that is already running.
+// With --stop: 0 stopped or not running, 2 still running after the timeout (default 60 s),
+// 3 usage/setup error, including an instance adb cannot name yet (it is not stopped) and
+// adb or the process list failing while it waits (whether it stopped is then unknown).
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, openSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
+import { commandRunsAvd, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
 
 const isWindows = process.platform === 'win32';
 const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
@@ -37,7 +43,7 @@ const run = (cmd, args, timeout) => exec(cmd, args, timeout).out;
 
 function fail(code, msg, usageLine = false) {
   console.error(`✘ ${msg}`);
-  if (usageLine) console.error('Usage: node start-emulator.mjs --list | <avd> [--cold] [--gpu <mode>] [--timeout <seconds>]');
+  if (usageLine) console.error('Usage: node start-emulator.mjs --list | <avd> [--cold] [--gpu <mode>] [--timeout <seconds>] | --stop <avd> [--timeout <seconds>]');
   process.exit(code);
 }
 
@@ -86,9 +92,7 @@ function avdProcessRunning(name) {
         "Get-CimInstance Win32_Process -Filter \"Name like 'emulator%' or Name like 'qemu-system%'\" | ForEach-Object { $_.CommandLine }"])
     : exec('ps', ['-A', '-o', 'args=']);
   if (!listing.ok) return null;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(^|\\s)-avd\\s+"?${escaped}"?(\\s|$)`);
-  return listing.out.split(/\r?\n/).some((line) => /emulator|qemu-system/i.test(line) && re.test(line));
+  return listing.out.split(/\r?\n/).some((line) => commandRunsAvd(line, name));
 }
 
 // True if nothing is listening on this local port (the emulator binds 127.0.0.1)
@@ -109,13 +113,78 @@ if (args[0] === '--list') {
   process.exit(avds.length ? 0 : 3);
 }
 
-const avd = args[0];
-if (!avd || avd.startsWith('--')) fail(3, 'missing AVD name', true);
 const flag = (name) => args.includes(name);
 const option = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
+
+if (args[0] === '--stop') {
+  const parsed = parseStopArgs(args.slice(1));
+  if (parsed.error) fail(3, parsed.error, true);
+  const { name, timeoutMs: stopMs } = parsed;
+  if (!avds.includes(name)) fail(3, `AVD "${name}" not found. Run with --list to see available AVDs.`, true);
+  const started = Date.now();
+  // Only instances adb names as this AVD: never a serial guessed from a port or another AVD
+  const targets = adbEmulators(true).filter((r) => r.avd === name).map((r) => r.serial);
+  if (!targets.length) {
+    const proc = avdProcessRunning(name);
+    if (proc === null) fail(3, `SETUP: could not read the process list to check whether ${name} is running, so nothing was stopped.`);
+    if (proc) {
+      console.log(`STATUS: NOT STOPPED: ${name} is running but adb cannot name it yet (still starting or offline). Wait for it to come online and run again, or close its window.`);
+      process.exit(3);
+    }
+    console.log(`STATUS: NOT RUNNING: ${name}`);
+    process.exit(0);
+  }
+  for (const target of targets) {
+    console.log(`stopping: ${target} (${name})`);
+    // `adb emu kill` asks the emulator to exit through its console; if the console refuses
+    // (auth), power the guest off instead, which also ends the emulator process. When adb
+    // prints nothing, first give the emulator a few seconds to leave adb: that is also what a
+    // kill that worked looks like while the console auth token file is empty.
+    const outcome = killOutcome(exec(ADB, ['-s', target, 'emu', 'kill'], 10_000));
+    const isOnline = () => {
+      const devices = exec(ADB, ['devices']);
+      if (!devices.ok) return null;
+      return devices.out.split(/\r?\n/).some((l) => {
+        const [serial, state] = l.trim().split(/\s+/);
+        return serial === target && state === 'device';
+      });
+    };
+    // A second shutdown command only on a refusal or a successful read showing it still
+    // online; if adb can't be read, the wait below reports that instead
+    const after = outcome === 'unclear' ? await leftAdb({ isOnline }) : null;
+    if (after === 'unknown') {
+      console.log(`  adb emu kill gave no answer and adb devices could not be read; not powering off`);
+    } else if (outcome === 'refused' || after === 'online') {
+      const why = outcome === 'refused' ? 'was refused' : `gave no answer and ${target} was still online after ${KILL_GRACE_MS / 1000}s`;
+      console.log(`  adb emu kill ${why}; powering off with adb shell reboot -p`);
+      exec(ADB, ['-s', target, 'shell', 'reboot', '-p'], 10_000);
+    }
+  }
+  // Both observers must be read: a failed `adb devices` or process list is 'unknown', never
+  // 'stopped', so it can't be reported as STOPPED while the emulator is still up
+  const observe = () => {
+    const devices = exec(ADB, ['devices']);
+    const serials = devices.out.split(/\r?\n/).slice(1).map((l) => l.trim().split(/\s+/)[0]).filter(Boolean);
+    const left = serials.filter((s) => targets.includes(s));
+    return { state: stopState({ adb: { ok: devices.ok, serials }, proc: avdProcessRunning(name), targets }), left };
+  };
+  const last = await waitForStop({ observe, started, timeoutMs: stopMs });
+  if (last.state === 'stopped') {
+    console.log(`STATUS: STOPPED: ${targets.join(', ')} (${name}) in ${Math.round((Date.now() - started) / 1000)}s`);
+    process.exit(0);
+  }
+  if (last.state === 'unknown') {
+    fail(3, `SETUP: could not read adb devices or the process list, so it is unknown whether ${name} stopped. Check with --list.`);
+  }
+  console.log(`STATUS: TIMEOUT: ${name} still running after ${stopMs / 1000}s${last.left.length ? ` (${last.left.join(', ')})` : ' (process still up)'}`);
+  process.exit(2);
+}
+
+const avd = args[0];
+if (!avd || avd.startsWith('--')) fail(3, 'missing AVD name', true);
 const cold = flag('--cold');
 const gpu = option('--gpu');
 const timeoutMs = (Number(option('--timeout')) || 300) * 1000;
