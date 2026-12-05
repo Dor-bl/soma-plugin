@@ -6,7 +6,7 @@
 //
 // The maps are data: this prints only file names, counts and fixed rule messages, never a
 // screen name, element name, locator value or `appVersion` from a map, so text in a map
-// never reaches the session that runs the check. A file name that is not a map name is printed quoted and escaped.
+// never reaches the session that runs the check. Every file name is printed quoted and escaped.
 // It reads only regular `*.json` files directly in the folder (no subfolders, no symlinks) and
 // changes nothing. Exit 0 when every map is valid, 1 when one is not, 2 when the folder cannot be read.
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -142,11 +142,10 @@ export function checkFolder(dir) {
   return rows;
 }
 
-// A file name for the report. A valid map name is printed as is (NAME allows only letters, digits,
-// dots, dashes and underscores). Any other name is untrusted text: cut to length, quoted, and with
-// everything but printable ASCII escaped, so it cannot add a line, a fake status or hidden text.
+// A file name for the report. Every name is untrusted text, a valid map name too (it can still spell
+// out words): cut to length, quoted, and with everything but printable ASCII escaped, so it cannot
+// add a line, a fake status or hidden text, and always reads as a quoted name.
 export function displayName(name) {
-  if (name.length <= MAX_NAME && parseMapName(name)) return name;
   let shown = '';
   for (const c of name) {
     const safe = c === '"' || c === '\\' ? `\\${c}` : /^[\x20-\x7e]$/.test(c) ? c : `\\u{${c.codePointAt(0).toString(16)}}`;
@@ -162,6 +161,12 @@ export function formatReport(rows) {
   const lines = rows.map((r) => `${r.status} ${displayName(r.name)}: ${r.detail}`);
   lines.push(maps.length ? `${plural(maps.length, 'map')} (${perPlatform}), ${rows.filter((r) => r.status === 'INVALID').length} invalid` : 'No app maps yet; explore-app writes the first ones.');
   return lines.join('\n');
+}
+
+// Why the folder could not be read: a Node error code such as ENOENT, never err.message, which can
+// carry the folder path (untrusted text that may hold newlines on Linux and macOS)
+export function readError(err) {
+  return typeof err?.code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(err.code) ? err.code : 'unexpected error';
 }
 
 function isMain() {
@@ -181,10 +186,10 @@ if (isMain()) {
   }
   let rows;
   try {
-    if (!statSync(dir).isDirectory()) throw new Error('not a folder');
+    if (!statSync(dir).isDirectory()) throw Object.assign(new Error('not a folder'), { code: 'ENOTDIR' });
     rows = checkFolder(dir);
   } catch (err) {
-    console.error(`Cannot read the app map folder: ${err.code ?? err.message}`);
+    console.error(`Cannot read the app map folder: ${readError(err)}`);
     process.exit(2);
   }
   console.log(formatReport(rows));
