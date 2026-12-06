@@ -13,7 +13,7 @@ Starting an emulator or simulator changes the tester's machine. If they asked fo
 
 Pick the platform from what the tester said (an AVD name means Android; an iPhone or iPad name, or "simulator", means iOS). If it is unclear, ask. Then follow the matching section.
 
-Physical devices are not started here. For Android, ask the tester to connect it with USB debugging on and accept the prompt, then confirm it shows as `device` in `adb devices`. For a real iPhone or iPad (macOS only), use the "Prepare a real iOS device" operation in `${CLAUDE_PLUGIN_ROOT}/backends/appium.md`.
+Physical devices are not started here. For Android, ask the tester to connect it with USB debugging on and accept the prompt, then confirm it shows as `device` in `adb devices`. For a real iPhone or iPad (macOS only), use the "Prepare a real iOS device" operation and the real-device session setup (the tunnel and WebDriverAgent capabilities) in `${CLAUDE_PLUGIN_ROOT}/backends/appium.md`.
 
 ## Android emulator
 
