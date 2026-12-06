@@ -1,0 +1,1 @@
+- **Real iPhone sessions**: the Appium backend now says the RemoteXPC tunnel must be running on iOS 18+ and how to use WebDriverAgent already on the device, so runs no longer stop on an `xcodebuild` error. (#141)
