@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,6 +132,16 @@ try {
   assert.ok(!('README.md' in byName));
   if (linked) assert.match(byName['com.link.app.android.en.json'].detail, /symlink; not followed/);
   assert.match(formatReport(rows), /\n3 maps \(2 android, 1 ios\), 2 invalid$/);
+
+  // An unreadable map is INVALID by its error code only, and the other maps are still checked
+  const denied = checkFolder(dir, (path) => {
+    if (path.endsWith('com.example.shop.ios.en-US.json')) throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { code: 'EACCES' });
+    return readFileSync(path, 'utf8');
+  });
+  const deniedByName = Object.fromEntries(denied.map((r) => [r.name, r]));
+  assert.deepEqual(deniedByName['com.example.shop.ios.en-US.json'], { name: 'com.example.shop.ios.en-US.json', status: 'INVALID', platform: 'ios', detail: 'could not be read (EACCES)' });
+  assert.equal(deniedByName[name].status, 'OK');
+  assert.match(formatReport(denied), /\n3 maps \(2 android, 1 ios\), 2 invalid$/);
 
   const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 30_000 });
   const invalid = run(dir);

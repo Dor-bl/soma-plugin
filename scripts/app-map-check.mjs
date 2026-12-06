@@ -114,13 +114,22 @@ export function checkMap(name, text) {
   return result;
 }
 
-// [{ name, status: 'OK' | 'INVALID' | 'SKIPPED', detail, platform }] for the folder's *.json files
-export function checkFolder(dir) {
+// [{ name, status: 'OK' | 'INVALID' | 'SKIPPED', detail, platform }] for the folder's *.json files.
+// A file that cannot be read (EACCES, removed meanwhile) is reported as INVALID by its error code,
+// and the other maps are still checked. read is replaceable for the tests.
+export function checkFolder(dir, read = (path) => readFileSync(path, 'utf8')) {
   const rows = [];
   for (const name of readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.json')).sort()) {
     const path = join(dir, name);
-    const stat = lstatSync(path);
     const parsed = parseMapName(name);
+    const unreadable = (err) => ({ name, status: 'INVALID', platform: parsed?.platform, detail: `could not be read (${readError(err)})` });
+    let stat;
+    try {
+      stat = lstatSync(path);
+    } catch (err) {
+      rows.push(parsed ? unreadable(err) : { name, status: 'SKIPPED', detail: `could not be read (${readError(err)})` });
+      continue;
+    }
     if (!stat.isFile()) {
       rows.push({ name, status: 'SKIPPED', detail: stat.isSymbolicLink() ? 'a symlink; not followed' : 'not a regular file' });
       continue;
@@ -133,7 +142,14 @@ export function checkFolder(dir) {
       rows.push({ name, status: 'INVALID', platform: parsed.platform, detail: `larger than ${MAX_BYTES / 1024} KB; not read` });
       continue;
     }
-    const r = checkMap(name, readFileSync(path, 'utf8'));
+    let text;
+    try {
+      text = read(path);
+    } catch (err) {
+      rows.push(unreadable(err));
+      continue;
+    }
+    const r = checkMap(name, text);
     const counts = `${plural(r.screens, 'screen')}, ${plural(r.locators, 'locator')}`;
     rows.push(r.problems.length
       ? { name, status: 'INVALID', platform: parsed.platform, detail: r.problems.join('; ') }
@@ -163,7 +179,7 @@ export function formatReport(rows) {
   return lines.join('\n');
 }
 
-// Why the folder could not be read: a Node error code such as ENOENT, never err.message, which can
+// Why the folder or a file could not be read: a Node error code such as ENOENT, never err.message, which can
 // carry the folder path (untrusted text that may hold newlines on Linux and macOS)
 export function readError(err) {
   return typeof err?.code === 'string' && /^E[A-Z0-9_]{1,30}$/.test(err.code) ? err.code : 'unexpected error';
