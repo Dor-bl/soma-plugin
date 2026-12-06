@@ -1,15 +1,23 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existingAncestor, installFolder, isInstalled, NEEDED_BYTES, verdict } from './disk-space.mjs';
 
-// Same fallback as the launcher: empty or a literal placeholder means the plugin's .runtime/
+// Same fallback as the launcher: empty or a literal placeholder means SOMA_DATA_DIR, and
+// without that the plugin's .runtime/
 const runtime = fileURLToPath(new URL('../.runtime/', import.meta.url));
-for (const unset of [undefined, '', '${CLAUDE_PLUGIN_DATA}']) assert.equal(installFolder(unset), runtime, `${unset}`);
-assert.equal(installFolder('/data/soma'), resolve('/data/soma'));
+for (const unset of [undefined, '', '${CLAUDE_PLUGIN_DATA}']) {
+  assert.equal(installFolder(unset, null), runtime, `${unset}`);
+  assert.equal(installFolder(unset, ''), runtime, `${unset}, empty SOMA_DATA_DIR`);
+  assert.equal(installFolder(unset, '${CLAUDE_PLUGIN_DATA}'), runtime, `${unset}, placeholder SOMA_DATA_DIR`);
+  assert.equal(installFolder(unset, '/env/soma'), resolve('/env/soma'), `${unset}, SOMA_DATA_DIR set`);
+}
+assert.equal(installFolder('/data/soma', null), resolve('/data/soma'));
+assert.equal(installFolder('/data/soma', '/env/soma'), resolve('/data/soma'), 'the argument wins over SOMA_DATA_DIR');
 
 // A folder that does not exist yet is measured at its nearest existing parent
 const real = new Set([resolve('/'), resolve('/home'), resolve('/home/tester')]);
@@ -29,6 +37,17 @@ assert.match(low.line, /^LOW: only 0\.3 GB free on \/x; .*needs about 1\.0 GB/);
 const empty = mkdtempSync(join(tmpdir(), 'soma-disk-'));
 try {
   assert.equal(isInstalled(empty), false);
+  // Installed means the launcher's entry point exists, not just package.json
+  const lockfile = readFileSync(fileURLToPath(new URL('../runtime/package-lock.json', import.meta.url)));
+  const lockHash = createHash('sha256').update(lockfile).digest('hex').slice(0, 16);
+  const binPath = JSON.parse(lockfile).packages['node_modules/appium-mcp'].bin['appium-mcp'];
+  const pkgDir = join(empty, 'data', `appium-mcp-${lockHash}`, 'node_modules', 'appium-mcp');
+  mkdirSync(pkgDir, { recursive: true });
+  writeFileSync(join(pkgDir, 'package.json'), '{}');
+  assert.equal(isInstalled(join(empty, 'data')), false, 'package.json without the entry point is incomplete');
+  mkdirSync(dirname(join(pkgDir, binPath)), { recursive: true });
+  writeFileSync(join(pkgDir, binPath), '');
+  assert.equal(isInstalled(join(empty, 'data')), true);
   const run = spawnSync(process.execPath, [fileURLToPath(new URL('./disk-space.mjs', import.meta.url)), join(empty, 'not-yet')], { encoding: 'utf8', timeout: 30_000 });
   assert.match(run.stdout, /^(OK|LOW|UNKNOWN): /, run.stderr);
   assert.equal(run.status, run.stdout.startsWith('LOW') ? 1 : 0);
