@@ -1,0 +1,1 @@
+- **`explore-app` reports as a session sheet**: charter, budget used, what was and was not covered and why, findings most severe first with a suggested severity, and open questions. (#123)
