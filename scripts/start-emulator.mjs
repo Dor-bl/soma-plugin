@@ -137,7 +137,21 @@ if (args[0] === '--stop') {
     console.log(`STATUS: NOT RUNNING: ${name}`);
     process.exit(0);
   }
+  // Serials still to watch until they leave adb. One that now runs another AVD is dropped:
+  // the approved instance has already left it, and the other AVD was never approved
+  const watched = [...targets];
+  const reused = (serial) => watched.splice(watched.indexOf(serial), 1);
   for (const target of targets) {
+    // Name the device again right before the first stop command too: with more than one
+    // instance, an earlier one's stop can take seconds, and if this one exited meanwhile,
+    // another AVD may have taken over the serial
+    const nameBefore = avdName(target);
+    const before = sameAvd(nameBefore, name);
+    if (before !== 'same') {
+      console.log(`not stopping: ${target} ${before === 'other' ? `is now ${nameBefore}` : 'could not be named again'}`);
+      if (before === 'other') reused(target);
+      continue;
+    }
     console.log(`stopping: ${target} (${name})`);
     // `adb emu kill` asks the emulator to exit through its console; if the console refuses
     // (auth), power the guest off instead, which also ends the emulator process. When adb
@@ -168,6 +182,7 @@ if (args[0] === '--stop') {
         exec(ADB, ['-s', target, 'shell', 'reboot', '-p'], 10_000);
       } else {
         console.log(`  adb emu kill ${why}, but ${target} ${identity === 'other' ? `is now ${nameNow}` : 'could not be named again'}; not powering off`);
+        if (identity === 'other') reused(target);
       }
     }
   }
@@ -176,8 +191,8 @@ if (args[0] === '--stop') {
   const observe = () => {
     const devices = exec(ADB, ['devices']);
     const serials = devices.out.split(/\r?\n/).slice(1).map((l) => l.trim().split(/\s+/)[0]).filter(Boolean);
-    const left = serials.filter((s) => targets.includes(s));
-    return { state: stopState({ adb: { ok: devices.ok, serials }, proc: avdProcessRunning(name), targets }), left };
+    const left = serials.filter((s) => watched.includes(s));
+    return { state: stopState({ adb: { ok: devices.ok, serials }, proc: avdProcessRunning(name), targets: watched }), left };
   };
   const last = await waitForStop({ observe, started, timeoutMs: stopMs });
   if (last.state === 'stopped') {
