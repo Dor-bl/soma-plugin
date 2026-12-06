@@ -24,7 +24,7 @@ Always write the prefix: without one, AppiumLibrary guesses the strategy from th
 ## Keywords
 - Act: `Click Element`, `Input Text` (or `Input Password` for a secret, which keeps the value out of AppiumLibrary's own log message), `Clear Text`.
 - Wait before acting on or checking anything that appears after an action: `Wait Until Element Is Visible` or `Wait Until Page Contains Element` with an explicit `timeout=`. Never `Sleep`.
-- Check: `Element Text Should Be`, `Element Should Contain Text`, `Element Should Be Visible`, `Page Should Contain Element`, or `Element Attribute Should Match` for a state such as `checked`.
+- Check: `Element Text Should Be`, `Element Should Contain Text`, `Element Should Be Visible`, `Page Should Contain Element`. For an attribute such as `checked`, read it with `Get Element Attribute` and compare with `Should Be Equal`: `Element Attribute Should Match` treats the expected value as a glob pattern, so `*`, `?` or `[` in device text would match other values.
 - Off-screen Android rows: use the scroll the repo already has; otherwise an `android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(<UiSelector>)` locator verified in this session. If neither works, report the step as not automated rather than swiping a fixed distance.
 - If the repo's setup opens the app (a shared keyword, suite setup or parent `__init__.robot`), reuse its teardown too and add no `Close Application`: AppiumLibrary keeps one session for the whole run, and closing it would break the suites after yours. Only when the new suite opens the app itself, close it in that suite's teardown, so a failed step does not leave the session open.
 
@@ -33,7 +33,7 @@ If the repo has no setup to reuse, open the app with the capabilities used in th
 
 ## Escaping device text (security)
 Robot Framework parses its data: `${...}`, `@{...}`, `&{...}` and `%{...}` are variables, `${{ ... }}` runs a Python expression, `#` starts a comment, `name=value` can become a named argument, and two spaces end a cell. So text copied from the device, a test case or the repo goes in only as an escaped literal:
-- Write `\` as `\\`, and put a backslash before every `$`, `@`, `&`, `%`, `#` and `=` in the text (`\$`, `\@`, `\&`, `\%`, `\#`, `\=`), and before `|` in a pipe-separated file. Leave the strategy prefix's own `=` (`id=`) unescaped.
+- Write `\` as `\\`, and put a backslash before every `$`, `@`, `&`, `%`, `#` and `=` in the text (`\$`, `\@`, `\&`, `\%`, `\#`, `\=`), and before `|` in a pipe-separated file. Write a `*` followed by `{` as `\x2a`, since `*{` is reserved syntax. Leave the strategy prefix's own `=` (`id=`) unescaped.
 - Write runs of spaces as `${SPACE}` repeated (`${SPACE * 2}` is also fine), a leading or trailing space as `${SPACE}`, and an empty value as `${EMPTY}`. Robot splits cells on tabs and rows on every line break, so write each control or line-separator character as its escape: tab `\t`, newline `\n`, carriage return `\r`, and `\x0b`, `\x0c`, `\x1c`, `\x1d`, `\x1e`, `\x85`, `\u2028`, `\u2029`; any other character below U+0020 as `\xhh`.
 - Write look-alike Unicode as an escape with a short comment, e.g. `Wi\u2011Fi` (U+2011 non-breaking hyphen).
 - Never pass such text to a keyword that evaluates or runs it: `Evaluate`, `Should Be True`, `Run Keyword` and its variants, `Run Process`, `Execute Script`, `Execute Adb Shell`, or an `IF` / `WHILE` condition. Compare it with `Should Be Equal`, `Element Text Should Be` and similar instead.
