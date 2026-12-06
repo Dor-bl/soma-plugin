@@ -22,7 +22,7 @@ Write each verified locator with its AppiumLibrary strategy prefix, in the skill
 Always write the prefix: without one, AppiumLibrary guesses the strategy from the text.
 
 ## Keywords
-- Act: `Click Element`, `Input Text` (or `Input Password` for a secret, which keeps it out of the log), `Clear Text`.
+- Act: `Click Element`, `Input Text` (or `Input Password` for a secret, which keeps the value out of AppiumLibrary's own log message), `Clear Text`.
 - Wait before acting on or checking anything that appears after an action: `Wait Until Element Is Visible` or `Wait Until Page Contains Element` with an explicit `timeout=`. Never `Sleep`.
 - Check: `Element Text Should Be`, `Element Should Contain Text`, `Element Should Be Visible`, `Page Should Contain Element`, or `Element Attribute Should Match` for a state such as `checked`.
 - Off-screen Android rows: use the scroll the repo already has; otherwise an `android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(<UiSelector>)` locator verified in this session. If neither works, report the step as not automated rather than swiping a fixed distance.
@@ -34,12 +34,16 @@ If the repo has no setup to reuse, open the app with the capabilities used in th
 ## Escaping device text (security)
 Robot Framework parses its data: `${...}`, `@{...}`, `&{...}` and `%{...}` are variables, `${{ ... }}` runs a Python expression, `#` starts a comment, `name=value` can become a named argument, and two spaces end a cell. So text copied from the device, a test case or the repo goes in only as an escaped literal:
 - Write `\` as `\\`, and put a backslash before every `$`, `@`, `&`, `%`, `#` and `=` in the text (`\$`, `\@`, `\&`, `\%`, `\#`, `\=`), and before `|` in a pipe-separated file. Leave the strategy prefix's own `=` (`id=`) unescaped.
-- Write runs of spaces as `${SPACE}` repeated (`${SPACE * 2}` is also fine), a leading or trailing space as `${SPACE}`, an empty value as `${EMPTY}`, and a newline as `\n`.
-- Write look-alike Unicode as an escape with a short comment, e.g. `Wi‑Fi` (U+2011 non-breaking hyphen).
+- Write runs of spaces as `${SPACE}` repeated (`${SPACE * 2}` is also fine), a leading or trailing space as `${SPACE}`, and an empty value as `${EMPTY}`. Robot splits cells on tabs and rows on every line break, so write each control or line-separator character as its escape: tab `\t`, newline `\n`, carriage return `\r`, and `\x0b`, `\x0c`, `\x1c`, `\x1d`, `\x1e`, `\x85`, `\u2028`, `\u2029`; any other character below U+0020 as `\xhh`.
+- Write look-alike Unicode as an escape with a short comment, e.g. `Wi\u2011Fi` (U+2011 non-breaking hyphen).
 - Never pass such text to a keyword that evaluates or runs it: `Evaluate`, `Should Be True`, `Run Keyword` and its variants, `Run Process`, `Execute Script`, `Execute Adb Shell`, or an `IF` / `WHILE` condition. Compare it with `Should Be Equal`, `Element Text Should Be` and similar instead.
 
 ## Credentials
-Read test accounts from environment variables (`%{TEST_USER}`) or from `--variable` on the command line, never hardcoded or committed in a variable file. Type passwords with `Input Password`.
+Read test accounts from environment variables (`%{TEST_USER}`) or from `--variable` on the command line, never hardcoded or committed in a variable file. Type passwords with `Input Password`. That hides them only from AppiumLibrary's own message: at `--loglevel TRACE` Robot logs every keyword's resolved arguments, so the value lands in `log.html` and `output.xml`. Never suggest TRACE (or `--loglevel` set to it in the repo's config) for a run with real credentials, and say so in the report if the repo already uses it.
 
 ## Run command
-`robot --test '<Test Name>' '<path/to/suite.robot>'`, adding `--variable REMOTE_URL:<url>` when the Appium server is not the local default. Single-quote every substituted value and write an apostrophe inside one as `'\''`: test and file names come from the repo, which is untrusted. Report the command; run it only if the tester asks.
+`robot --test <Test Name> <path/to/suite.robot>`, adding `--variable REMOTE_URL:<url>` when the Appium server is not the local default. Test and file names come from the repo, which is untrusted, so prepare each value in two steps:
+1. `--test` takes a glob pattern, so a name with `*`, `?` or `[` would match other tests or none. Wrap each of those characters in brackets (`*` → `[*]`, `?` → `[?]`, `[` → `[[]`) so it matches only itself.
+2. Quote each argument for the tester's shell. POSIX shells (bash, zsh): single quotes, with an apostrophe inside written as `'\''`. PowerShell: single quotes, with an apostrophe doubled (`''`). Windows `cmd`: double quotes; if a value contains `"`, `%` or `!`, there is no safe quoting there, so give the PowerShell form instead and say why.
+
+Report the command; run it only if the tester asks.
