@@ -41,6 +41,14 @@ export function killOutcome({ ok, out }) {
   return 'unclear';
 }
 
+// Before the reboot -p fallback: whether the serial still runs the AVD the tester approved,
+// from its name read again just before ('same'), another AVD ('other'), or no name read
+// ('unknown'). Only 'same' may be powered off.
+export function sameAvd(nameNow, name) {
+  if (!nameNow) return 'unknown';
+  return nameNow === name ? 'same' : 'other';
+}
+
 // After an unclear kill: 'left' once the emulator leaves adb's online devices within graceMs,
 // 'online' when it was still online at the last read that worked, 'unknown' when no
 // `adb devices` read worked. isOnline() is true while adb lists it as `device`, false once it

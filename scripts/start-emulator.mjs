@@ -19,7 +19,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
-import { commandRunsAvd, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
 
 const isWindows = process.platform === 'win32';
 const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
@@ -159,8 +159,16 @@ if (args[0] === '--stop') {
       console.log(`  adb emu kill gave no answer and adb devices could not be read; not powering off`);
     } else if (outcome === 'refused' || after === 'online') {
       const why = outcome === 'refused' ? 'was refused' : `gave no answer and ${target} was still online after ${KILL_GRACE_MS / 1000}s`;
-      console.log(`  adb emu kill ${why}; powering off with adb shell reboot -p`);
-      exec(ADB, ['-s', target, 'shell', 'reboot', '-p'], 10_000);
+      // Name the device again right before powering it off: if this emulator exited and
+      // another AVD took over the serial meanwhile, that one was never approved
+      const nameNow = avdName(target);
+      const identity = sameAvd(nameNow, name);
+      if (identity === 'same') {
+        console.log(`  adb emu kill ${why}; powering off with adb shell reboot -p`);
+        exec(ADB, ['-s', target, 'shell', 'reboot', '-p'], 10_000);
+      } else {
+        console.log(`  adb emu kill ${why}, but ${target} ${identity === 'other' ? `is now ${nameNow}` : 'could not be named again'}; not powering off`);
+      }
     }
   }
   // Both observers must be read: a failed `adb devices` or process list is 'unknown', never

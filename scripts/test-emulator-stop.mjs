@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests for scripts/emulator-stop.mjs: `--stop` argument parsing and the stopped/running/unknown decision.
 import assert from 'node:assert/strict';
-import { commandRunsAvd, DEFAULT_STOP_SECONDS, killOutcome, leftAdb, parseStopArgs, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, DEFAULT_STOP_SECONDS, killOutcome, leftAdb, parseStopArgs, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -29,6 +29,13 @@ await test('killOutcome needs the OK line: adb exits 0 even when the console ref
 await test('killOutcome calls empty output unclear: a dropped connection, or a kill that worked with an empty token file', () => {
   assert.equal(killOutcome({ ok: true, out: '' }), 'unclear');
   assert.equal(killOutcome({ ok: true, out: '\r\n' }), 'unclear');
+});
+
+await test('sameAvd allows the fallback only for the approved AVD, read again', () => {
+  assert.equal(sameAvd('Pixel_6', 'Pixel_6'), 'same');
+  assert.equal(sameAvd('Pixel_6a', 'Pixel_6'), 'other');
+  assert.equal(sameAvd('pixel_6', 'Pixel_6'), 'other', 'AVD names are compared exactly');
+  for (const nameNow of [null, undefined, '']) assert.equal(sameAvd(nameNow, 'Pixel_6'), 'unknown');
 });
 
 // Runs leftAdb on a fake clock with the given isOnline readings (the last one repeats)
