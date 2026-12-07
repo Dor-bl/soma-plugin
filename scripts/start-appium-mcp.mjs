@@ -12,6 +12,7 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allowRegexFor } from './allowlist.mjs';
 import { childEnv } from './child-env.mjs';
+import { findAndroidSdk } from './android-sdk.mjs';
 import { holdStdin } from './stdin-gate.mjs';
 import { nodeProblem } from './node-range.mjs';
 import { POWERSHELL, TASKKILL } from './system-tools.mjs';
@@ -435,6 +436,12 @@ const env = {
   REMOTE_SERVER_URL_ALLOW_REGEX: allowRegexFor(process.env.SOMA_REMOTE_SERVER_URL),
 };
 delete env.SOMA_REMOTE_SERVER_URL;
+// Without ANDROID_HOME or ANDROID_SDK_ROOT, appium-mcp cannot start adb (see android-sdk.mjs).
+const androidSdk = findAndroidSdk({ env });
+if (androidSdk) {
+  env.ANDROID_HOME = androidSdk;
+  log(`ANDROID_HOME was not set; using the Android SDK found at ${androidSdk}`);
+}
 // Screenshots and saved page sources go to the OS temp folder unless these are set, where
 // other local users can read screenshots on a shared host. Default to private folders in
 // the data dir; a value the tester set is kept.
