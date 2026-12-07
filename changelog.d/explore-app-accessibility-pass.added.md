@@ -1,0 +1,1 @@
+- **Accessibility pass in `explore-app`.** On request it flags unlabeled controls, small touch targets and unnamed text fields from each covered screen's page source, in an Accessibility section of the session sheet (Appium only). (#146)

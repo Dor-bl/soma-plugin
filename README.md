@@ -48,7 +48,7 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 | 🧠 Skill | `triage-failure` | Investigate a failed step and pinpoint the likely cause |
 | 🧠 Skill | `bug-report` | Draft a structured bug report from a failure or observation, as Markdown, Jira wiki markup or plain text |
 | 🧠 Skill | `generate-test` | Turn a manual test case into an automated Appium or native Swift XCUITest (iOS) script |
-| 🧠 Skill | `explore-app` | Exploratory testing of an app area; reports suspected issues with evidence |
+| 🧠 Skill | `explore-app` | Exploratory testing of an app area; reports suspected issues with evidence, with an optional accessibility pass (unlabeled controls, small touch targets) |
 | 🧠 Skill | `write-test-case` | Draft a manual test case from a feature, user story or bug report, ready for `run-manual-test` |
 | 🤖 Agent | `device-runner` | Runs a confirmed test case on the device for `run-manual-test` (Appium), so screenshots and page source stay out of your conversation |
 | ⚡ Command | `/soma:setup [focus]` | Check your environment is ready and explain how to fix what is missing |
