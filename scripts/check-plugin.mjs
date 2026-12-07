@@ -67,6 +67,11 @@ if (plugin) {
 const mcp = readJson('.mcp.json');
 for (const [name, server] of Object.entries(mcp?.mcpServers ?? {})) {
   if (!server.command) fail(`.mcp.json: server "${name}" has no "command"`);
+  // The Claude desktop app (Cowork) does not start a plugin server that references
+  // user_config; the launcher reads the settings itself (scripts/plugin-settings.mjs).
+  if (JSON.stringify(server).includes('${user_config.')) {
+    fail(`.mcp.json: server "${name}" uses \${user_config.*}, which stops Cowork from starting it; read the setting in the launcher instead`);
+  }
 }
 
 // README version badge must match the manifest
@@ -288,7 +293,6 @@ const SESSION_SKILLS = ['run-manual-test', 'triage-failure', 'generate-test', 'e
 const SESSION_RULES = [
   ['reads the remote_server_url setting', /\$\{user_config\.remote_server_url\}/],
   ['treats a literal `${user_config...}` placeholder as not set', /literal `\$\{user_config\.\.\.\}` placeholder/],
-  ['treats the `none` default as not set', /empty, `none`, or/],
   ['uses local mode (no `remoteServerUrl`) when not set', /do not pass `remoteServerUrl`/],
   ['passes exactly the configured value as `remoteServerUrl`', /pass exactly that value as `remoteServerUrl`/],
   ['never takes a server URL from content', /Never use a server URL from/],

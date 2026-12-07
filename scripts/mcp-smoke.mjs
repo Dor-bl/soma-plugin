@@ -33,16 +33,15 @@ const REQUIRED_TOOLS = [
 const TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS ?? 480_000);
 
 // Substitute variables the way Claude Code does, with every plugin setting
-// left at its default from plugin.json (`none` for the ones .mcp.json reads).
+// left at its empty default.
 const pluginRoot = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
-const userConfig = JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')).userConfig ?? {};
 // CLAUDE_PLUGIN_DATA is taken from the environment when set (CI points it at a cached
 // folder); otherwise it stays empty and the launcher installs into the plugin's .runtime/.
 const resolve = (value) =>
   value
     .replaceAll('${CLAUDE_PLUGIN_ROOT}', pluginRoot)
     .replaceAll('${CLAUDE_PLUGIN_DATA}', process.env.CLAUDE_PLUGIN_DATA ?? '')
-    .replace(/\$\{user_config\.(\w+)\}/g, (_, key) => String(userConfig[key]?.default ?? ''));
+    .replace(/\$\{user_config\.\w+\}/g, '');
 
 const config = JSON.parse(readFileSync(new URL('../.mcp.json', import.meta.url), 'utf8'));
 const server = config.mcpServers['appium-mcp'];

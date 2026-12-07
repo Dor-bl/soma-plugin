@@ -49,9 +49,6 @@ const cases = [
   // Settings that must block every remote server
   ['', { 'https://hub.browserstack.com': DENY, 'http://localhost:4723': DENY }],
   ['${user_config.remote_server_url}', { 'https://x.com': DENY }],
-  ['none', { 'https://x.com': DENY, 'none': DENY }],
-  [' none ', { 'https://x.com': DENY }],
-  ['https://hub.example.com/none', { 'https://hub.example.com/none': ALLOW }],
   ['not a url', { 'https://x.com': DENY }],
   ['http://grid.example.com:4723', { 'http://grid.example.com:4723': DENY }],
   ['https://u:k@hub.browserstack.com', { 'https://u:k@hub.browserstack.com': DENY, 'https://hub.browserstack.com': DENY }],
@@ -71,16 +68,6 @@ for (const [configured, urls] of cases) {
       failed++;
       console.error(`✘ setting ${JSON.stringify(configured)}: ${JSON.stringify(url)} should be ${expected ? 'allowed' : 'denied'} (regex ${source === DENY_ALL ? 'DENY_ALL' : source})`);
     }
-  }
-}
-// The `none` default is not a typo to warn about on every start.
-for (const unset of ['', 'none', '${user_config.remote_server_url}']) {
-  total++;
-  let warned = false;
-  allowRegexFor(unset, () => { warned = true; });
-  if (warned) {
-    failed++;
-    console.error(`✘ setting ${JSON.stringify(unset)} should not warn`);
   }
 }
 if (failed) {

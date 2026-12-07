@@ -3,8 +3,6 @@
 // without this any https host could receive the device-cloud credentials
 // from the capabilities file.
 
-import { isUnsetSetting } from './child-env.mjs';
-
 export const DENY_ALL = '^(?!)$';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -13,8 +11,8 @@ function escapeRegex(s) {
 }
 
 export function allowRegexFor(configured, warn = console.error) {
-  if (isUnsetSetting(configured)) return DENY_ALL;
-  const value = configured.trim();
+  const value = (configured || '').trim();
+  if (!value || value.startsWith('${')) return DENY_ALL;
   let url;
   try {
     url = new URL(value);
