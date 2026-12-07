@@ -30,5 +30,10 @@ assert.equal(find('win32', { LOCALAPPDATA: localAppData }, only(join(win, 'platf
 const everything = () => true;
 assert.equal(find('darwin', { ANDROID_HOME: '/custom/sdk' }, everything), null);
 assert.equal(find('darwin', { ANDROID_SDK_ROOT: '/custom/sdk' }, everything), null);
+// On Windows a name in other capitals is the same variable; elsewhere it is a different one
+assert.equal(find('win32', { LOCALAPPDATA: localAppData, Android_Home: 'D:\\sdk' }, everything), null);
+assert.equal(find('darwin', { Android_Home: '/custom/sdk' }, only(join(mac, 'platform-tools', 'adb'))), mac);
+// A variable holding only spaces is not set
+assert.equal(find('darwin', { ANDROID_HOME: '  ' }, only(join(mac, 'platform-tools', 'adb'))), mac);
 
 console.log('✔ the launcher finds the Android SDK in its default folder only when no SDK variable is set');
