@@ -8,7 +8,7 @@ SOMA is a Claude Code plugin for mobile QA, built on the official [`appium-mcp`]
 - `.claude-plugin/marketplace.json`: the single-plugin marketplace users add with `/plugin marketplace add Dor-bl/soma-plugin`; its entry points at `./` and carries no version (`plugin.json` does). `.claude-plugin/icon.png` is the listing icon, rendered from `assets/logo-icon.svg`
 - `.codex-plugin/plugin.json` and `.codex-plugin/mcp.json`: the Codex manifest and its MCP config; `.agents/plugins/marketplace.json`: the Codex marketplace (`codex plugin marketplace add Dor-bl/soma-plugin`). Codex has no `userConfig` and does not substitute `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` or `${user_config.*}`: its MCP config uses paths relative to `"cwd": "."`, and skills treat the unexpanded placeholders as unset. Keep `.mcp.json` for Claude Code only
 - `LICENSE`, `NOTICE`, `CHANGELOG.md`, `SECURITY.md`: publishing files; every user-visible change adds a file to `changelog.d/` instead of editing `CHANGELOG.md` (format in "Changelog entries" below)
-- `.mcp.json`: starts `scripts/start-appium-mcp.mjs`, which installs `appium-mcp` from `runtime/package-lock.json` (`npm ci --ignore-scripts`, into `${CLAUDE_PLUGIN_DATA}`) and runs it with a remote-URL allowlist. It must not reference `${user_config.*}`: Cowork (the Claude desktop app) does not start a plugin server that does (`user_config_unsupported`), and `check-plugin.mjs` fails on it. The launcher reads `remote_server_url` and `capabilities_file` itself (`scripts/plugin-settings.mjs`) from `pluginConfigs` in the user settings file, never a project one. `.mcp.json` pins `SOMA_REMOTE_SERVER_URL` and `CAPABILITIES_CONFIG` to `""` so an inherited value cannot override those settings; `check-plugin.mjs` requires that too. On start the launcher logs one `[soma]` line saying whether each setting is set and where it came from
+- `.mcp.json`: starts `scripts/start-appium-mcp.mjs`, which installs `appium-mcp` from `runtime/package-lock.json` (`npm ci --ignore-scripts`, into `${CLAUDE_PLUGIN_DATA}`) and runs it with a remote-URL allowlist. It must not reference `${user_config.*}`: Cowork (the Claude desktop app) does not start a plugin server that does (`user_config_unsupported`), and `check-plugin.mjs` fails on it. The launcher reads `remote_server_url` and `capabilities_file` itself (`scripts/plugin-settings.mjs`) from `pluginConfigs` in the user settings file, never a project one. Only when `.mcp.json` sets `SOMA_SETTINGS_FROM=claude-code` (the Codex config must not), so Codex does not pick up Claude Code's settings. If several SOMA installs saved settings, it uses the entry of the running install, found from its data folder name. `.mcp.json` pins `SOMA_REMOTE_SERVER_URL` and `CAPABILITIES_CONFIG` to `""` so a value exported in the shell does not replace the saved settings; `check-plugin.mjs` requires the marker and the pins. On start the launcher logs one `[soma]` line saying whether each setting is set and where it came from
 - `runtime/`: `package.json` pinning `appium-mcp`, and the committed lockfile for its whole dependency tree
 - `skills/<name>/SKILL.md`: one skill per folder
 - `commands/*.md`: slash commands (`/soma:<file>`), each a one-line hand-off to a skill
@@ -25,7 +25,7 @@ node scripts/check-plugin.mjs        # frontmatter, userConfig, version badge, c
 node scripts/test-allowlist.mjs       # remote-server allowlist
 node scripts/test-process-tree.mjs    # Windows process-tree cleanup
 node scripts/test-child-env.mjs       # credential-looking env vars stay out of appium-mcp
-node scripts/test-plugin-settings.mjs # launcher reads plugin settings from the user settings file only, fails closed
+node scripts/test-plugin-settings.mjs # plugin settings: user settings file only, Claude Code only, running install wins, fails closed
 node scripts/test-stdin-gate.mjs      # launcher exits on stdin close during an install, replays held input
 node scripts/test-system-tools.mjs    # Windows system tool path resolution
 node scripts/test-triage-command.mjs  # /soma:triage command contract
@@ -77,7 +77,7 @@ To use the device tools here, add a local-scope entry with the absolute path; it
 claude mcp add --env NO_UI=1 --scope local appium-mcp -- node "/absolute/path/to/this repo/scripts/start-appium-mcp.mjs"
 ```
 
-This entry does not use `.mcp.json`, so the launcher takes `SOMA_REMOTE_SERVER_URL` from your shell if it is exported there, otherwise the `remote_server_url` you saved for an installed SOMA (`pluginConfigs` in your user settings file). With neither, remote servers stay blocked and only local devices work; with one, remote sessions to that one URL are allowed (every other host stays blocked). Do not change `.mcp.json` to fix this: `${CLAUDE_PLUGIN_ROOT}` is what makes the plugin work for users.
+This entry does not use `.mcp.json`, so it does not set `SOMA_SETTINGS_FROM` and the launcher reads no plugin settings: it takes `SOMA_REMOTE_SERVER_URL` from your shell if it is exported there. Without it, remote servers stay blocked and only local devices work; with it, remote sessions to that one URL are allowed (every other host stays blocked). Do not change `.mcp.json` to fix this: `${CLAUDE_PLUGIN_ROOT}` is what makes the plugin work for users.
 
 ## Conventions enforced by `check-plugin.mjs`
 

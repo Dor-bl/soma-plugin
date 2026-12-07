@@ -5,6 +5,7 @@
       "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/start-appium-mcp.mjs"],
       "env": {
         "NO_UI": "1",
+        "SOMA_SETTINGS_FROM": "claude-code",
         "SOMA_DATA_DIR": "${CLAUDE_PLUGIN_DATA}",
         "SOMA_REMOTE_SERVER_URL": "",
         "CAPABILITIES_CONFIG": ""

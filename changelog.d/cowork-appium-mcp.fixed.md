@@ -1,1 +1,1 @@
-- **`appium-mcp` starts in Cowork.** The Claude desktop app did not start a plugin server that reads plugin settings from its config, so the launcher now reads the remote server URL and capabilities file from your user settings file itself. (#148)
+- **`appium-mcp` starts in Cowork.** The launcher now reads the remote server URL and capabilities file from your user settings file, since Cowork refused a server that took them from its config. Set them with SOMA installed at user scope. (#148)

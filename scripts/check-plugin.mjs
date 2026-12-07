@@ -75,6 +75,9 @@ for (const [name, server] of Object.entries(mcp?.mcpServers ?? {})) {
   // Pinned empty so a value inherited from the parent environment (which a cloned project's
   // settings could set) never reaches the launcher, which would trust it over the user's settings.
   if (name === 'appium-mcp') {
+    // Tells the launcher it was started by Claude Code, so it may read Claude's plugin settings;
+    // the Codex config must not set it (scripts/plugin-settings.mjs).
+    if (server.env?.SOMA_SETTINGS_FROM !== 'claude-code') fail(`.mcp.json: server "${name}" must set env SOMA_SETTINGS_FROM to "claude-code" so the launcher reads the plugin settings`);
     for (const key of ['SOMA_REMOTE_SERVER_URL', 'CAPABILITIES_CONFIG']) {
       if (server.env?.[key] !== '') fail(`.mcp.json: server "${name}" must set env ${key} to "" so an inherited value cannot override the user's settings`);
     }
@@ -161,6 +164,8 @@ if (codex && plugin) {
     for (const [name, server] of Object.entries(codexMcp?.mcpServers ?? {})) {
       if (!server.command) fail(`${codex.mcpServers}: server "${name}" has no "command"`);
       if (JSON.stringify(server).includes('${')) fail(`${codex.mcpServers}: server "${name}" uses a \${...} variable, which Codex does not substitute; use paths relative to "cwd": "."`);
+      // Codex has no plugin settings and must not read the ones saved for Claude Code.
+      if (JSON.stringify(server).includes('SOMA_SETTINGS_FROM')) fail(`${codex.mcpServers}: server "${name}" must not set or pass SOMA_SETTINGS_FROM; it would make the launcher read Claude Code's plugin settings`);
     }
   }
 }
