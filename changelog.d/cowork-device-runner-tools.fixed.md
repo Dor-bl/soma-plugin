@@ -1,0 +1,1 @@
+- **`/soma:run-test` hands off to `device-runner` in Cowork.** In the Claude desktop app the agent got none of the Appium tools and the steps ran in the main conversation; it now has them there too. (#PR)

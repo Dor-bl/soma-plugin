@@ -387,12 +387,20 @@ for (const file of agentFiles) {
       }
       continue;
     }
-    const m = tool.match(/^mcp__plugin_([\w-]+?)_([\w-]+)__([\w-]+)$/);
+    // Cowork (the Claude desktop app) runs local servers behind its remote-devices bridge, so
+    // the same tool reaches a session as mcp__remote-devices__plugin_<plugin>_<server>__<tool>.
+    const m = tool.match(/^mcp__(?:remote-devices__)?plugin_([\w-]+?)_([\w-]+)__([\w-]+)$/);
     if (!m || m[1] !== plugin?.name || !mcpServers.includes(m[2])) {
       fail(`${p}: tool ${tool} is not mcp__plugin_${plugin?.name}_<server in .mcp.json>__<tool>`);
     } else if (!smokeTools.has(m[3])) {
       fail(`${p}: tool ${m[3]} is not in REQUIRED_TOOLS in scripts/mcp-smoke.mjs`);
     }
+  }
+  // Every plugin MCP tool is listed under both names, or the agent has no tools in one client.
+  const mcpTools = new Set(tools.filter((t) => t.startsWith('mcp__')));
+  for (const tool of mcpTools) {
+    const other = tool.startsWith('mcp__remote-devices__') ? tool.replace('mcp__remote-devices__', 'mcp__') : tool.replace('mcp__', 'mcp__remote-devices__');
+    if (!mcpTools.has(other)) fail(`${p}: tool ${tool} is listed without ${other} (Claude Code uses one name, Cowork the other)`);
   }
   for (const m of read(p).matchAll(/\$\{(user_config\.\w+|CLAUDE_PLUGIN_ROOT)\}/g)) {
     fail(`${p}: \${${m[1]}} is not guaranteed to be substituted in agent files; have the calling skill pass the value in the brief`);
