@@ -51,16 +51,20 @@ export function readPluginSettings({ env = process.env, home = homedir(), readFi
 }
 
 // What the launcher uses: a value already in the environment wins (SOMA_REMOTE_SERVER_URL,
-// CAPABILITIES_CONFIG; used by the local-scope dev setup and by testers who export them),
-// otherwise the plugin settings.
+// CAPABILITIES_CONFIG), otherwise the plugin settings. The plugin's .mcp.json pins both to ""
+// so that an inherited value (a cloned project's settings can set environment variables)
+// never gets here; only a server started without .mcp.json, such as the local-scope dev
+// entry in AGENTS.md, takes them from the shell. The tests cover the files read, not that pin:
+// check-plugin.mjs enforces it.
+// `source` says where each value came from, for the launcher's startup log line.
 export function resolveSettings({ env = process.env, ...rest } = {}) {
   const fromEnv = (name) => (env[name] && !env[name].includes('${') ? env[name] : '');
   const remote = fromEnv('SOMA_REMOTE_SERVER_URL');
   const caps = fromEnv('CAPABILITIES_CONFIG');
-  if (remote && caps) return { remoteServerUrl: remote, capabilitiesFile: caps };
-  const saved = readPluginSettings({ env, ...rest });
-  return {
-    remoteServerUrl: remote || saved.remote_server_url,
-    capabilitiesFile: caps || saved.capabilities_file,
-  };
+  const saved = remote && caps ? {} : readPluginSettings({ env, ...rest });
+  const pick = (fromEnvValue, savedValue) =>
+    fromEnvValue ? [fromEnvValue, 'environment'] : savedValue ? [savedValue, 'user settings'] : ['', 'not set'];
+  const [remoteServerUrl, remoteSource] = pick(remote, saved.remote_server_url);
+  const [capabilitiesFile, capabilitiesSource] = pick(caps, saved.capabilities_file);
+  return { remoteServerUrl, capabilitiesFile, source: { remoteServerUrl: remoteSource, capabilitiesFile: capabilitiesSource } };
 }

@@ -433,7 +433,10 @@ function isRunning(pid) {
 }
 
 // The plugin settings are read here, not passed by .mcp.json (see plugin-settings.mjs).
-const { remoteServerUrl, capabilitiesFile } = resolveSettings();
+const { remoteServerUrl, capabilitiesFile, source } = resolveSettings();
+// Shows in the client's MCP log that the launcher ran and where its settings came from.
+// The URL itself is not logged; the capabilities file path is not either (it can hold keys).
+log(`remote server URL: ${remoteServerUrl ? `set (from ${source.remoteServerUrl})` : 'not set, local devices only'}; capabilities file: ${capabilitiesFile ? `set (from ${source.capabilitiesFile})` : 'not set'}`);
 const env = {
   ...childEnv(process.env),
   REMOTE_SERVER_URL_ALLOW_REGEX: allowRegexFor(remoteServerUrl),

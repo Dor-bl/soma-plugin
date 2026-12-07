@@ -105,15 +105,18 @@ try {
   // The environment wins over saved settings; a literal placeholder in it does not count
   writeSettings(join(home, '.claude'), soma({ remote_server_url: URL, capabilities_file: '/saved.json' }));
   const resolve = (env) => resolveSettings({ env, home, warn: () => {} });
-  assert.deepEqual(resolve({}), { remoteServerUrl: URL, capabilitiesFile: '/saved.json' });
+  const saved = { remoteServerUrl: URL, capabilitiesFile: '/saved.json', source: { remoteServerUrl: 'user settings', capabilitiesFile: 'user settings' } };
+  assert.deepEqual(resolve({}), saved);
+  // .mcp.json pins both to "": that counts as unset
+  assert.deepEqual(resolve({ SOMA_REMOTE_SERVER_URL: '', CAPABILITIES_CONFIG: '' }), saved);
+  assert.deepEqual(resolve({ SOMA_REMOTE_SERVER_URL: '${user_config.remote_server_url}' }), saved);
   assert.deepEqual(resolve({ SOMA_REMOTE_SERVER_URL: 'https://env.example.com', CAPABILITIES_CONFIG: '/env.json' }), {
     remoteServerUrl: 'https://env.example.com',
     capabilitiesFile: '/env.json',
+    source: { remoteServerUrl: 'environment', capabilitiesFile: 'environment' },
   });
-  assert.deepEqual(resolve({ SOMA_REMOTE_SERVER_URL: '${user_config.remote_server_url}' }), {
-    remoteServerUrl: URL,
-    capabilitiesFile: '/saved.json',
-  });
+  writeSettings(join(home, '.claude'), {});
+  assert.deepEqual(resolve({}), { remoteServerUrl: '', capabilitiesFile: '', source: { remoteServerUrl: 'not set', capabilitiesFile: 'not set' } });
 
   console.log('✔ plugin settings are read from the user settings file only, and fail closed');
 } finally {

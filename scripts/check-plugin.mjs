@@ -72,6 +72,13 @@ for (const [name, server] of Object.entries(mcp?.mcpServers ?? {})) {
   if (JSON.stringify(server).includes('${user_config.')) {
     fail(`.mcp.json: server "${name}" uses \${user_config.*}, which stops Cowork from starting it; read the setting in the launcher instead`);
   }
+  // Pinned empty so a value inherited from the parent environment (which a cloned project's
+  // settings could set) never reaches the launcher, which would trust it over the user's settings.
+  if (name === 'appium-mcp') {
+    for (const key of ['SOMA_REMOTE_SERVER_URL', 'CAPABILITIES_CONFIG']) {
+      if (server.env?.[key] !== '') fail(`.mcp.json: server "${name}" must set env ${key} to "" so an inherited value cannot override the user's settings`);
+    }
+  }
 }
 
 // README version badge must match the manifest
