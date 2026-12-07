@@ -1,0 +1,1 @@
+- **`appium-mcp` can start in Cowork.** The remote server URL and capabilities file settings now default to `none`: Cowork does not start a plugin server whose settings have no default. Cowork uses local devices only. (#000)

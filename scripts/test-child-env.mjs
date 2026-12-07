@@ -8,3 +8,9 @@ const env = childEnv({
 });
 assert.deepEqual(Object.keys(env).sort(), ['ANDROID_HOME', 'CAPABILITIES_CONFIG', 'HOME', 'JAVA_HOME', 'PATH']);
 console.log('✔ childEnv drops credential-looking variables and keeps the rest');
+
+for (const unset of ['', 'none', ' None ', '${user_config.capabilities_file}']) {
+  assert.equal('CAPABILITIES_CONFIG' in childEnv({ PATH: '/usr/bin', CAPABILITIES_CONFIG: unset }), false, `kept ${JSON.stringify(unset)}`);
+}
+assert.equal(childEnv({ CAPABILITIES_CONFIG: '/home/t/none.json' }).CAPABILITIES_CONFIG, '/home/t/none.json');
+console.log('✔ childEnv drops an unset capabilities file setting (empty, none, placeholder)');

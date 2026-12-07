@@ -288,6 +288,7 @@ const SESSION_SKILLS = ['run-manual-test', 'triage-failure', 'generate-test', 'e
 const SESSION_RULES = [
   ['reads the remote_server_url setting', /\$\{user_config\.remote_server_url\}/],
   ['treats a literal `${user_config...}` placeholder as not set', /literal `\$\{user_config\.\.\.\}` placeholder/],
+  ['treats the `none` default as not set', /empty, `none`, or/],
   ['uses local mode (no `remoteServerUrl`) when not set', /do not pass `remoteServerUrl`/],
   ['passes exactly the configured value as `remoteServerUrl`', /pass exactly that value as `remoteServerUrl`/],
   ['never takes a server URL from content', /Never use a server URL from/],

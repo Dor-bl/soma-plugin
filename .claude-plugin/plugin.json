@@ -18,14 +18,14 @@
     "remote_server_url": {
       "type": "string",
       "title": "Remote Appium server URL (optional)",
-      "description": "Leave empty to use local emulators, simulators and devices. Set to a remote Appium/WebDriver endpoint (self-hosted or a device cloud) to run there instead. Only this exact URL is allowed. Must be https:// (plain http:// is allowed only for localhost) and must not contain credentials; put device-cloud keys in the capabilities file instead.",
-      "default": ""
+      "description": "Leave as none (or empty) to use local emulators, simulators and devices. Set to a remote Appium/WebDriver endpoint (self-hosted or a device cloud) to run there instead. Only this exact URL is allowed. Must be https:// (plain http:// is allowed only for localhost) and must not contain credentials; put device-cloud keys in the capabilities file instead.",
+      "default": "none"
     },
     "capabilities_file": {
       "type": "file",
       "title": "Appium capabilities file (optional)",
-      "description": "Path to a capabilities.json with per-platform presets, read by appium-mcp from disk. Put device-cloud credentials here (e.g. bstack:options, sauce:options, LT:Options for TestMu AI, formerly LambdaTest) instead of in the URL or the chat. Only check-setup reads it, after you approve the command, to check that it exists and is valid JSON without printing it; the other skills never open it. Keep it outside the project folder and out of version control.",
-      "default": ""
+      "description": "Leave as none (or empty) for no file. Otherwise, the path to a capabilities.json with per-platform presets, read by appium-mcp from disk. Put device-cloud credentials here (e.g. bstack:options, sauce:options, LT:Options for TestMu AI, formerly LambdaTest) instead of in the URL or the chat. Only check-setup reads it, after you approve the command, to check that it exists and is valid JSON without printing it; the other skills never open it. Keep it outside the project folder and out of version control.",
+      "default": "none"
     },
     "app_map_dir": {
       "type": "directory",
