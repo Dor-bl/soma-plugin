@@ -370,7 +370,9 @@ for (const file of readdirSync(join(root, 'commands')).filter((f) => f.endsWith(
 
 // Agents: name matches the file, a description, a README row, and every appium-mcp tool they
 // list must be one the smoke test requires, so an upstream rename fails CI instead of leaving
-// the agent without the tool. Plugin MCP tools are named mcp__plugin_<plugin>_<server>__<tool>.
+// the agent without the tool. Plugin MCP tools are named mcp__plugin_<plugin>_<server>__<tool>
+// in Claude Code and mcp__remote-devices__plugin_<plugin>_<server>__<tool> in Cowork; an agent
+// lists each under both names.
 // Every agent must list its tools (without a list it inherits all of them, shell included), and
 // any tool that is not a plugin MCP tool must be in AGENT_BUILTIN_TOOLS: adding one (e.g. Bash)
 // is a deliberate change to this list, not something a new agent can do on its own.
@@ -397,19 +399,30 @@ for (const file of agentFiles) {
   }
   const tools = (fm.tools ?? '').split(',').map((t) => t.trim()).filter(Boolean);
   if (!tools.length) fail(`${p}: missing tools list on one comma-separated line (without one the agent gets every tool)`);
+  const mcpTools = new Set();
   for (const tool of tools) {
     if (!tool.startsWith('mcp__')) {
       if (!AGENT_BUILTIN_TOOLS.includes(tool)) {
-        fail(`${p}: tool ${tool} is not allowed; agents may use ${AGENT_BUILTIN_TOOLS.join(', ')} and mcp__plugin_${plugin?.name}_<server>__<tool> (write appium-mcp tools in full, and add a built-in tool to AGENT_BUILTIN_TOOLS only on purpose)`);
+        fail(`${p}: tool ${tool} is not allowed; agents may use ${AGENT_BUILTIN_TOOLS.join(', ')} and mcp__[remote-devices__]plugin_${plugin?.name}_<server>__<tool> (write appium-mcp tools in full, and add a built-in tool to AGENT_BUILTIN_TOOLS only on purpose)`);
       }
       continue;
     }
-    const m = tool.match(/^mcp__plugin_([\w-]+?)_([\w-]+)__([\w-]+)$/);
+    // Cowork (the Claude desktop app) runs local servers behind its remote-devices bridge, so
+    // the same tool reaches a session as mcp__remote-devices__plugin_<plugin>_<server>__<tool>.
+    const m = tool.match(/^mcp__(?:remote-devices__)?plugin_([\w-]+?)_([\w-]+)__([\w-]+)$/);
     if (!m || m[1] !== plugin?.name || !mcpServers.includes(m[2])) {
-      fail(`${p}: tool ${tool} is not mcp__plugin_${plugin?.name}_<server in .mcp.json>__<tool>`);
+      fail(`${p}: tool ${tool} is not mcp__plugin_${plugin?.name}_<server in .mcp.json>__<tool> or the same with the mcp__remote-devices__ prefix`);
     } else if (!smokeTools.has(m[3])) {
       fail(`${p}: tool ${m[3]} is not in REQUIRED_TOOLS in scripts/mcp-smoke.mjs`);
+    } else {
+      mcpTools.add(tool);
     }
+  }
+  // Every plugin MCP tool is listed under both names, or the agent has no tools in one client.
+  // Only tools that passed the checks above, so a bad name gets one error, not two.
+  for (const tool of mcpTools) {
+    const other = tool.startsWith('mcp__remote-devices__') ? tool.replace('mcp__remote-devices__', 'mcp__') : tool.replace('mcp__', 'mcp__remote-devices__');
+    if (!mcpTools.has(other)) fail(`${p}: tool ${tool} is listed without ${other} (Claude Code uses one name, Cowork the other)`);
   }
   for (const m of read(p).matchAll(/\$\{(user_config\.\w+|CLAUDE_PLUGIN_ROOT)\}/g)) {
     fail(`${p}: \${${m[1]}} is not guaranteed to be substituted in agent files; have the calling skill pass the value in the brief`);
