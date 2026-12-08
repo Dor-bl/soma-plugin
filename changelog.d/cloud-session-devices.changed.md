@@ -1,1 +1,1 @@
-- **Cloud sessions explain why local devices are out of reach** instead of only saying "I can't run adb": skills name the fix (Claude Code on that machine, Remote Control or a remote server) and give the command to run meanwhile, and `/soma:setup` checks this first. (#155)
+- **Cloud sessions explain why local devices are out of reach** instead of only saying "I can't run adb": skills name the fix (Claude Code on that machine, or Remote Control) and give the command to run meanwhile, and `/soma:setup` checks this first. (#155)

@@ -14,7 +14,7 @@ Artemis is Android only and runs on the tester's machine, so a remote Appium ser
 Every step below changes the tester's machine. Explain what a step does and get a yes before running it. Skip steps already done (check first, read-only). Never use `start.bat` / `start.sh`, `artemis init`, `artemis mcp --install` or `uv tool install`: they write config and rules into every AI client on the machine.
 
 ## 0. Prerequisites (read-only, report each as OK / MISSING)
-- `git --version`, `uv --version` (install guide: `https://docs.astral.sh/uv/`; offer it, do not run a piped installer), `adb version`. `uv` fetches Python 3.12 itself, so no system Python is needed. If `adb` is missing and Claude may be in a cloud session, follow "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md`: installing here would land on the cloud machine, not the tester's.
+- `git --version`, `uv --version` (install guide: `https://docs.astral.sh/uv/`; offer it, do not run a piped installer), `adb version`. `uv` fetches Python 3.12 itself, so no system Python is needed. If `adb` is missing, run the check in "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md` first: in a cloud session, installing here would land on the cloud machine, not the tester's.
 - Ask where to clone Artemis (suggest a folder outside the SOMA project, e.g. a `tools` folder next to it) and use that folder as `<artemis>` below. If it already holds an Artemis clone, ask whether to reuse it.
 
 ## 1. In the Artemis folder (do all of these before changing folders)

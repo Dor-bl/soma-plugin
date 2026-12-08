@@ -9,7 +9,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 
 Local mode only. Remote Appium server URL configured: `${user_config.remote_server_url}`. If it is empty, or still shows as a literal `${user_config...}` placeholder, it is not set: continue. If it is set, devices come from that server, not this machine: say so and stop. Starting a local emulator or simulator, or running `adb` or `xcrun` here, would not affect the remote session and could act on the wrong device. The one exception: the tester explicitly asks for a local device anyway (for example to use an engine that only reaches local `adb` devices, see `${CLAUDE_PLUGIN_ROOT}/backends/README.md`); then continue, and say the device is local, not on the remote server.
 
-Cloud sessions: run `node -e "console.log(process.env.CLAUDE_CODE_REMOTE==='true'?'CLOUD':'LOCAL')"` first. If it prints `CLOUD`, or `adb` / `xcrun` is not found while the tester says the device exists, Claude is not running on the tester's machine: follow "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md` (explain, give the ways to switch, and the exact commands to run themselves) and do not start anything here.
+Cloud sessions: run `node -e "console.log(process.env.CLAUDE_CODE_REMOTE==='true'?'CLOUD':'LOCAL')"` first. If it prints `CLOUD`, Claude is not running on the tester's machine: follow "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md` (explain, give the ways to switch and the exact commands to run themselves) and do not start anything here. If it prints `LOCAL`, continue below.
 
 Starting an emulator or simulator changes the tester's machine. If they asked for it directly (for example `/soma:device`), go ahead; if another skill sent you here, get their yes first.
 

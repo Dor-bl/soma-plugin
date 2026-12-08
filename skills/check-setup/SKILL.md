@@ -7,6 +7,10 @@ description: Check whether the tester's machine is ready to run mobile tests thr
 
 Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plugin's root folder. If that prefix still shows as a literal `${...}` placeholder (Codex does not fill it in), the root is the folder that contains the `skills` folder this file is in.
 
+## Where Claude runs (check first)
+Run `node -e "console.log(process.env.CLAUDE_CODE_REMOTE==='true'?'CLOUD':'LOCAL')"`. If it prints `CLOUD`, this is a Claude Code cloud session: the machine checks below would test the cloud machine, not the tester's. Report "Cloud session: local devices are not reachable" first, follow "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md`, and skip the Android, iOS and local Appium 2 checks (do not report them MISSING). If it prints `LOCAL`, run every check below as usual.
+
+## Remote server
 Remote Appium server URL configured: `${user_config.remote_server_url}`. If it is empty or still shows as a literal `${user_config...}` placeholder, no remote server is configured. If set, the device-side checks are not needed: confirm the URL responds, and skip the Android, local Appium 2 and iOS checks below. Still run the Node.js, npm and appium-mcp startup checks, since `appium-mcp` itself always runs on the tester's machine (`.mcp.json` starts it locally with Node through `scripts/start-appium-mcp.mjs`, which installs the pinned `appium-mcp` from its lockfile with `npm ci` on first start), and the test client checks, since generated scripts run there too.
 
 Remote URL checks (report each as OK / MISSING):
@@ -14,9 +18,6 @@ Remote URL checks (report each as OK / MISSING):
 - Contains no `user:key@` credentials. If the tester needs device-cloud credentials, tell them to put them in a capabilities file (e.g. `bstack:options`, `sauce:options`, `LT:Options` for TestMu AI, formerly LambdaTest) and set the plugin's capabilities file setting to its path. Never ask them to paste keys into the chat.
 - Capabilities file setting: `${user_config.capabilities_file}`. If set, check that it exists and is valid JSON without showing its contents. This command reads a file that holds credentials, so show it to the tester and run it only after their explicit yes: `node -e "try{JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));console.log('OK')}catch(e){console.log(e.code==='ENOENT'?'MISSING: file not found':'INVALID: unreadable or not valid JSON')}" "<path>"` and report only its one-line result. Never open, read or print the file: it can contain credentials. appium-mcp silently ignores a missing or invalid file, which shows up later as a cloud authentication error.
 - A self-hosted Appium server must not be reachable unauthenticated from a shared network: anyone who can reach it controls its devices and host. Recommend putting it behind an authenticating reverse proxy or VPN.
-
-## Where Claude runs (check first)
-Run `node -e "console.log(process.env.CLAUDE_CODE_REMOTE==='true'?'CLOUD':'LOCAL')"`. If it prints `CLOUD`, this is a cloud session: the machine checks below would test the cloud machine, not the tester's. Report "Cloud session: local devices are not reachable" first, follow "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md`, and skip the Android, iOS and local Appium 2 checks (do not report them MISSING). With a remote server URL set, still run the remote URL checks. Also follow that section if a later check finds no `adb` or `xcrun` while the tester says their device is running.
 
 ## Local checks (run what applies, report each as OK / MISSING / UNKNOWN)
 - Node.js in the range the pinned runtime supports: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/node-range.mjs"`. It prints `OK: ...` or why this Node is not supported, with the range (`supportedNode` in `runtime/package.json`, today 22.19 or newer within Node 22, or 24 or newer; Node 23 is not supported). On an unsupported Node the launcher refuses to start and the server shows as disconnected. Fix: install a supported version (e.g. the current Node 22 or 24 LTS with `winget install OpenJS.NodeJS.LTS` on Windows, or via nvm), then restart Claude.
