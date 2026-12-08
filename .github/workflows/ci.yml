@@ -48,6 +48,8 @@ jobs:
         run: node scripts/test-injection-match.mjs
       - name: Child environment filter tests
         run: node scripts/test-child-env.mjs
+      - name: Android SDK lookup tests
+        run: node scripts/test-android-sdk.mjs
       - name: Plugin settings reader tests
         run: node scripts/test-plugin-settings.mjs
       - name: System tool path tests
