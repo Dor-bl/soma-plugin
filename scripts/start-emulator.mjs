@@ -20,9 +20,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
 import { commandRunsAvd, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
+import { findAndroidSdk } from './android-sdk.mjs';
 
 const isWindows = process.platform === 'win32';
-const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
+// Without either variable (as in Cowork), the default SDK folder, like the launcher uses.
+const sdk = (process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || '').trim() || findAndroidSdk();
 
 function sdkTool(dir, name) {
   const file = isWindows ? `${name}.exe` : name;

@@ -1,0 +1,1 @@
+- **Android works when `ANDROID_HOME` is not set**, as in Cowork (the Claude desktop app), which starts `appium-mcp` without your shell variables: the launcher uses the Android SDK in its default folder if `adb` is there. (#149)
