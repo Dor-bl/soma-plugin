@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Tests for scripts/release.mjs: version bump, badge, changelog cut and release notes.
 import assert from 'node:assert/strict';
-import { bumpBadge, bumpManifest, changelogProblems, changelogSection, compareVersions, cutChangelog, fragmentGroups, fragmentProblems, isFragmentFile, isValidDate, isValidSemver, keepEol, MAX_ENTRY, promoteProblem, releaseBranch, releaseNotes, sectionSummary } from './release.mjs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { bumpBadge, bumpManifest, changelogProblems, changelogSection, compareVersions, cutChangelog, folderProblem, fragmentGroups, fragmentProblems, isFragmentFile, isValidDate, isValidSemver, keepEol, MAX_ENTRY, promoteProblem, readFragmentDir, releaseBranch, releaseNotes, sectionSummary } from './release.mjs';
 
 let passed = 0;
 const FRAGMENTS = [{ name: 'new-thing.added.md', text: '- New thing (#2)\n' }];
@@ -216,7 +219,37 @@ test('fragmentProblems checks names, groups and that each file is one short entr
   assert.match(one('a.added.md', '- One (#1)\n\n- Two (#2)\n'), /without blank lines/);
   assert.match(one('a.added.md', `- ${'x'.repeat(MAX_ENTRY)}`), /entry is 302 characters \(max 300\)/);
   assert.match(one('a.added.md', `- ${'x'.repeat(160)}\n  ${'y'.repeat(180)}`), /entry is 343 characters/);
-  assert.match(one('a.added.md', ''), /start the entry/);
+  // An empty file gets one clear message, not "start with - " and "blank lines"
+  for (const empty of ['', '\n', '  \r\n\r\n']) assert.equal(one('a.added.md', empty), 'a.added.md: the file is empty; write the entry in it', JSON.stringify(empty));
+});
+
+test('fragmentGroups sorts by the number an entry ends with, not one it cites earlier', () => {
+  const fragments = [
+    { name: 'b.added.md', text: '- Tool limits narrow what agents run (see #8). (#160)\n' },
+    { name: 'a.added.md', text: '- Earlier change (#120)\n' },
+  ];
+  assert.equal(fragmentGroups(fragments), '### Added\n\n- Earlier change (#120)\n- Tool limits narrow what agents run (see #8). (#160)');
+});
+
+test('cutChangelog refuses fragments or a summary with a prepared heading instead of dropping them', () => {
+  const prepared = CHANGELOG.replace('## [Unreleased]\n', '## [Unreleased]\n\n## [0.2.0] - not yet tagged\n');
+  assert.throws(() => cut(prepared), /already has a 0\.2\.0 heading.*1 changelog\.d\/ entries would be dropped/);
+  assert.throws(() => cut(prepared, { fragments: [], summary: 'New.' }), /the --summary text would be dropped/);
+  assert.throws(() => cut(prepared, { summary: 'New.' }), /1 changelog\.d\/ entries and the --summary text/);
+  assert.match(cut(prepared, { fragments: [] }), /## \[0\.2\.0\] - 2026-11-20\n/);
+});
+
+test('readFragmentDir lists fragment files and reports subfolders', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'soma-fragments-'));
+  try {
+    assert.deepEqual(readFragmentDir(join(dir, 'missing')), { files: [], folders: [] });
+    for (const f of ['b.fixed.md', 'a.added.md', 'README.md', '.gitkeep']) writeFileSync(join(dir, f), '- X (#1)\n');
+    mkdirSync(join(dir, 'archive'));
+    assert.deepEqual(readFragmentDir(dir), { files: ['a.added.md', 'b.fixed.md'], folders: ['archive'] });
+    assert.equal(folderProblem(['archive']), 'changelog.d/archive/: no folders in changelog.d/; put each entry file directly in it');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('cutChangelog refuses a summary or fragments that break the style rules', () => {
