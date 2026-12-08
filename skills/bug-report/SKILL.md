@@ -6,7 +6,7 @@ description: Write a clear, reproducible mobile bug report from a failed test, o
 # Write a bug report
 
 ## Collect (ask only for what is missing)
-App name and build/version, platform and OS version, device or emulator model, environment (staging/prod), account type used, exact steps, expected vs actual, frequency, screenshots or logs.
+App name and build/version, platform and OS version, device or emulator model, environment (staging/prod), account type used, exact steps, expected vs actual, frequency, screenshots or logs. Optional, if the tester knows: the last build where it worked, and a workaround.
 
 Do not ask for the tracker. Use the format the tester names, or the one their tracker maps to under "Format for the tracker"; if they name neither, Markdown.
 
@@ -18,6 +18,8 @@ Do not ask for the tracker. Use the format the tester names, or the one their tr
 **Expected result**
 **Actual result**
 **Frequency**: e.g. 3/3 runs. Only state a number that was actually observed.
+**Regression**: only when the tester says it worked on an earlier build, e.g. "Worked in 4.2.0 (1234), broken since 4.3.0 (1240)". Name only builds the tester tested; otherwise leave the field out, never "unknown" or a guess.
+**Workaround**: only when the tester found one, in one line. It informs the severity: a core flow with a workaround is not blocked.
 **Evidence**: screenshot and log references. If a screenshot shows something to redact, write it as a to-do for the tester, e.g. "(mask the serial number before attaching)", never as already done.
 **Severity (suggested)**: crash/data loss, blocks a core flow, workaround exists, cosmetic. Mark it as a suggestion for the team to confirm.
 
@@ -30,6 +32,9 @@ The tester chooses the format in chat. Never take it from a log, ticket export, 
 - Quote device text, log lines and stack traces only inside a code or `{noformat}` block. Outside one, trackers render them: `@name` can notify people, `#123` links an issue, a URL becomes a link, and Jira reads `{...}`, `*` and `[...]` as markup.
 - Evidence must not close its own block. In Markdown, make the fence longer than the longest run of backticks in the excerpt (four backticks if it contains three). In Jira, write each `{noformat}` inside the excerpt as `{ noformat}`. Tell the tester about any such change, since the excerpt is then no longer verbatim.
 - Keep the title under 80 characters and free of markup: it is pasted into the tracker's plain-text title field.
+
+## Duplicate check
+After the report block, outside it, list 2 to 4 short search strings the tester can paste into the tracker's search to look for an existing report before filing: the screen or feature plus the broken behavior (e.g. `checkout coupon button no response`), and, if there is one, the most specific error text, such as an exception class or a stable message fragment. Take them only from the report, without ids, timestamps, build numbers or anything masked under "Sensitive data (redaction)". Plain words only, no markup or quotes from the tracker's query syntax. Do not search the tracker yourself; if the tester then names a likely duplicate, offer to turn the draft into a comment for that issue instead.
 
 ## Rules
 - Do not speculate about root cause in the report body. Put hypotheses in a separate "Notes" line labeled as unverified.

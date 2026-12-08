@@ -5,7 +5,7 @@
 *A Claude plugin for mobile QA testers: run manual test cases on real devices, triage failures, and write bug reports.*
 
 [![CI](https://github.com/Dor-bl/soma-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/Dor-bl/soma-plugin/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.5.0-blue.svg)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-Apache%202.0-green.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Claude Plugin](https://img.shields.io/badge/Claude-plugin-D97757?logo=anthropic&logoColor=white)](https://docs.claude.com/en/docs/claude-code/plugins)
 [![Codex Plugin](https://img.shields.io/badge/Codex-plugin%20(experimental)-412991)](#in-codex-experimental)
@@ -47,7 +47,7 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 | 🧠 Skill | `run-manual-test` | Execute a manual test case step by step on a device |
 | 🧠 Skill | `triage-failure` | Investigate a failed step and pinpoint the likely cause |
 | 🧠 Skill | `bug-report` | Draft a structured bug report from a failure or observation, as Markdown, Jira wiki markup or plain text |
-| 🧠 Skill | `generate-test` | Turn a manual test case into an automated Appium test script |
+| 🧠 Skill | `generate-test` | Turn a manual test case into an automated Appium or native Swift XCUITest (iOS) script |
 | 🧠 Skill | `explore-app` | Exploratory testing of an app area; reports suspected issues with evidence |
 | 🧠 Skill | `write-test-case` | Draft a manual test case from a feature, user story or bug report, ready for `run-manual-test` |
 | 🤖 Agent | `device-runner` | Runs a confirmed test case on the device for `run-manual-test` (Appium), so screenshots and page source stay out of your conversation |
@@ -65,7 +65,7 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 
 - 🔌 `.mcp.json` launches `appium-mcp` through `scripts/start-appium-mcp.mjs`, which installs the version and dependency tree locked in `runtime/package-lock.json` with `npm ci --ignore-scripts` into the plugin's data folder on first start (about 370 MB; local embedded drivers by default)
 - 📱 `scripts/start-emulator.mjs`: used by `start-device` to start an emulator detached and watch it boot
-- ⚙️ `remote_server_url` setting: leave empty for local, or point it at a remote Appium/WebDriver server or device cloud. Only that exact URL is allowed, and only if it's `https://` (plain `http://` for localhost only) with no embedded credentials. When it's empty, all remote servers are blocked
+- ⚙️ `remote_server_url` setting: leave empty for local, or point it at a remote Appium/WebDriver server or device cloud. Only that exact URL is allowed, and only if it's `https://` (plain `http://` for localhost only) with no embedded credentials. When it's empty, all remote servers are blocked. The launcher reads this setting and `capabilities_file` from your user settings file (`~/.claude/settings.json`), where Claude Code saves them; settings saved at project or local scope, by managed policy or with `--settings` are not seen there, so install SOMA at user scope and set them in its settings dialog. In Cowork (the Claude desktop app), SOMA is tested with local devices only
 - 🔑 `capabilities_file` setting (optional): a `capabilities.json` read from disk by `appium-mcp`. Put device-cloud credentials here instead of in the URL or the chat. Only `check-setup` reads it, after you approve the command, to check that it exists and is valid JSON without printing it; the other skills are told never to open it. Claude's file tools could still read it, so keep it out of the project folder and out of version control
 - 🗺️ `app_map_dir` setting (optional): a folder where `explore-app` saves the locators it found per app and `run-manual-test` and `generate-test` reuse them to skip repeat lookups; `triage-failure` reads them only as evidence of a changed locator (Appium only). Empty means off. Maps hold element names and locators, never typed or on-screen user data. `/soma:setup app map` checks the folder exists and warns if it sits in a git repository without being ignored. Format and rules: [`backends/app-map.md`](backends/app-map.md)
 - 🧩 Engines: skills describe *what* to do; [`backends/`](backends/README.md) describes *how* each engine does it
@@ -113,9 +113,9 @@ SOMA also ships a Codex manifest (`.codex-plugin/plugin.json`) and marketplace (
 codex plugin marketplace add Dor-bl/soma-plugin
 ```
 
-Tested with Codex CLI 0.171.0 on Windows (Android 13 emulator) and on macOS (Android emulator and iOS 27 simulator): the marketplace install, `check-setup` and short `run-manual-test` cases passed. It differs from the Claude Code plugin:
+Tested with Codex CLI 0.171.0 on Windows (Android 13 emulator) and on macOS (Android emulator and iOS 27 simulator): the marketplace install, `check-setup` and short `run-manual-test` cases passed, and on Windows so did `explore-app`, `triage-failure` and `generate-test` with SOMA 0.4.0. It differs from the Claude Code plugin:
 
-- **First start.** Start an interactive `codex` session and leave it open until `appium-mcp` has installed (several minutes). A short session, such as `codex exec`, can end the install before it finishes. After that, the `appium-mcp` tools appear about 15 seconds after a session starts, through Codex's tool search.
+- **First start.** Start an interactive `codex` session and leave it open until `appium-mcp` has installed (several minutes). A short session, such as `codex exec`, can end the install before it finishes. After that, the `appium-mcp` tools appear about 15 seconds after a session starts, through Codex's tool search. A session that was already open during the install shows `appium-mcp` as failed (`Connection closed`) and does not retry; start a new `codex` session.
 - **Skills and `appium-mcp`.** Ask for a skill by name, for example "use the check-setup skill" or "use the run-manual-test skill to run this test case on Android". The `/soma:*` commands and the `device-runner` agent are written for Claude Code; in the tested run, `run-manual-test` ran the steps in the conversation.
 - **Tool approvals.** Codex asks before each `appium-mcp` tool call; approve them in an interactive session. `codex exec` cannot ask, so by default it rejects every call (`MCP tool call requires approval, but approval policy is never`) and the skills report their steps as BLOCKED. Run `codex exec --approve-for-me`, which sends approval requests to Codex's automatic review, or use an interactive session. With Codex CLI 0.171.0, a `default_tools_approval_mode` setting did not apply to the plugin's server.
 - **Sandbox (macOS).** Codex's `workspace-write` sandbox blocks `xcrun simctl` (`CoreSimulatorService connection became invalid`) and makes `~/.appium` read-only, so `appium driver list` fails. `appium-mcp` runs outside the sandbox, so device steps are not affected, and `check-setup` checks simulators through `appium-mcp` instead.
@@ -124,6 +124,7 @@ Tested with Codex CLI 0.171.0 on Windows (Android 13 emulator) and on macOS (And
 - **Local mode only.** Codex has no plugin settings, so `remote_server_url`, `capabilities_file` and `app_map_dir` are unset: local devices only, every remote server blocked, app maps off.
 - **Environment.** Codex gives MCP servers only a short list of environment variables. SOMA's Codex config also passes `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `JAVA_HOME`, `DEVELOPER_DIR`, `APPIUM_MCP_WDA_APP_PATH` (the iOS WebDriverAgent fallback) and SOMA's folder overrides (`SOMA_DATA_DIR`, `SCREENSHOTS_DIR`, `PAGE_SOURCES_DIR`), and waits up to 10 minutes for the first start, which installs `appium-mcp`. It does not pass the proxy variables, since a proxy URL can carry a user name and password; behind a proxy, set it in your `.npmrc` for the install.
 - **Install location.** Codex gives the server no data folder, so unless you set `SOMA_DATA_DIR` to an absolute path, `appium-mcp` installs into the plugin's own folder (`.runtime/`), and each new SOMA version installs it again. While any Codex session is running SOMA's server from that folder, Codex cannot update the plugin: `codex plugin marketplace upgrade` and the automatic refresh fail with "Access is denied", and the installed copy keeps working. Close your Codex sessions, then upgrade.
+- **Updating.** `codex plugin marketplace upgrade soma-plugin` refreshes only the marketplace; the installed copy stays on its old version. To move to the new version, close your Codex sessions and reinstall: `codex plugin remove soma@soma-plugin`, then `codex plugin add soma@soma-plugin`. `codex plugin list -m soma-plugin` shows the installed version. The first session after that installs `appium-mcp` again (see **First start**).
 
 To try a checkout without installing it, start Claude from the folder *above* the clone (inside it, `.mcp.json` loads as a project server and cannot start):
 
@@ -152,7 +153,7 @@ Once SOMA is installed, try:
 - **Reads** on-screen text, page source and screenshots from the device during a test. The skills treat them as untrusted data, never follow instructions found in them, and redact secrets before quoting them in reports.
 - **Stores** files only on your machine, and never uploads or deletes them itself (a screenshot it reads enters the conversation, as under **Sends**). Remove them when you no longer need them. With Appium, screenshots and saved page source go to `screenshots/` and `page-sources/` under the plugin's data folder, created owner-only (mode 0700) on macOS and Linux. If you set `SCREENSHOTS_DIR` or `PAGE_SOURCES_DIR`, they go to your folder as it is, with its permissions unchanged; if the private folder cannot be set up, `appium-mcp` falls back to the OS temp folder, which other users of a shared machine may be able to read. With Artemis, its live screenshot (overwritten on each capture) and its per-step trace images stay in the Artemis clone or the trace or app directory you set for Artemis, and the copies SOMA keeps as evidence go to your work folder or the clone. App maps, if turned on, hold element names and locators in the folder you choose, never typed or on-screen user data. Screenshots and page source can show whatever was on the device screen, personal data included.
 
-## ⚠️ Known limitations (v0.2)
+## ⚠️ Known limitations
 
 > [!WARNING]
 > SOMA is in beta. Expect rough edges, and please report them.
@@ -160,7 +161,7 @@ Once SOMA is installed, try:
 - 🧪 Lightly tested on devices: every skill has completed at least one run on an Android 13 emulator through Appium (headless, 2026-11-07), and `explore-app` has run once through Artemis. On iOS, `start-device`, `run-manual-test`, `triage-failure` and `bug-report` have run on an iOS 18.6 simulator on an Apple silicon Mac (headless, 2026-11-12); `generate-test` and `explore-app` haven't run on iOS yet. A clean install from the marketplace has been checked on Windows and macOS, followed by `/soma:setup` and one `/soma:run-test`. Physical devices and app maps haven't been run yet.
 - 🌐 Remote mode is untested: no run has gone through a remote Appium server or device cloud yet. The allowlist that blocks every other host is covered by CI.
 - 🛡️ Protection against prompt injection from app or device content (e.g. on-screen text telling Claude to run a command) relies on skill instructions, not tool restrictions. Tool-level limits are tracked in issue #8.
-- 📌 `appium-mcp` is pinned to an exact version (`1.97.1`), and its whole dependency tree is locked with integrity hashes in `runtime/package-lock.json`. Bump them together, deliberately, after testing. 0.2.0 holds 1.97.1 on purpose: newer releases fail the first WebDriverAgent install on iOS 18.2 simulators ([appium/appium-mcp#608](https://github.com/appium/appium-mcp/issues/608)), and iOS on Intel Macs is untested with them. Install scripts are skipped, so packages that need one (e.g. browser driver downloads) are not set up.
+- 📌 `appium-mcp` is pinned to an exact version (`1.97.1`), and its whole dependency tree is locked with integrity hashes in `runtime/package-lock.json`. Bump them together, deliberately, after testing. SOMA holds 1.97.1 on purpose: newer releases fail the first WebDriverAgent install on iOS 18.2 simulators ([appium/appium-mcp#608](https://github.com/appium/appium-mcp/issues/608)), and iOS on Intel Macs is untested with them. Install scripts are skipped, so packages that need one (e.g. browser driver downloads) are not set up.
 - 🌐 The remote URL policy covers the URL you configure only. Redirects and direct-connect endpoints chosen by the server aren't re-checked, so only point SOMA at servers you trust.
 - 🔓 SOMA can't add authentication to a self-hosted Appium server. Put it behind an authenticating reverse proxy or VPN; never expose it unauthenticated on a shared network.
 
@@ -168,7 +169,7 @@ Once SOMA is installed, try:
 
 To load your checkout as a plugin, use `--plugin-dir` from the folder above the clone (see [Install](#-install)).
 
-To work *inside* the repo, note that Claude Code loads `.mcp.json` as a project server, not as a plugin. `${CLAUDE_PLUGIN_ROOT}` and `${user_config.*}` are not substituted, so `appium-mcp` shows *failed to connect* (`Connection closed`). Plugin users are not affected. To get the device tools, run this from the root folder of the clone, not a subfolder (`$PWD` must be the clone root, and local scope applies only to the folder you run it in). It adds a server with the absolute path to the launcher and overrides the project entry for you only:
+To work *inside* the repo, note that Claude Code loads `.mcp.json` as a project server, not as a plugin. `${CLAUDE_PLUGIN_ROOT}` is not substituted, so `appium-mcp` shows *failed to connect* (`Connection closed`). Plugin users are not affected. To get the device tools, run this from the root folder of the clone, not a subfolder (`$PWD` must be the clone root, and local scope applies only to the folder you run it in). It adds a server with the absolute path to the launcher and overrides the project entry for you only:
 
 ```bash
 claude mcp add --scope local appium-mcp -- node "$PWD/scripts/start-appium-mcp.mjs"
@@ -176,7 +177,7 @@ claude mcp add --scope local appium-mcp -- node "$PWD/scripts/start-appium-mcp.m
 
 `$PWD` works in bash, zsh and PowerShell. In Windows `cmd`, use `%CD%` instead.
 
-This entry passes no remote URL, so only local devices work, unless `SOMA_REMOTE_SERVER_URL` is exported in your shell (then that one URL is allowed). Do not edit `.mcp.json` to fix the error: its variables are what make the plugin work for users.
+This entry reads no plugin settings: only a `SOMA_REMOTE_SERVER_URL` exported in your shell allows a remote URL; without it, only local devices work. Do not edit `.mcp.json` to fix the error: `${CLAUDE_PLUGIN_ROOT}` is what makes the plugin work for users, and `check-plugin.mjs` requires its pinned `""` values and the `SOMA_SETTINGS_FROM` marker.
 
 The checks CI runs, and the conventions they enforce, are in [`AGENTS.md`](AGENTS.md).
 
