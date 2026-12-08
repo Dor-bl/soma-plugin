@@ -69,7 +69,7 @@ console.log('✔ node-range.mjs reports when run directly, also through a linked
 // Node parses the launcher and everything it imports before the version check runs, so that
 // chain must not use syntax old runtimes reject. Logical assignment (Node 15) is the one
 // that crept in before; grep for it, since no old Node runs in CI.
-const launcherChain = ['start-appium-mcp.mjs', 'allowlist.mjs', 'child-env.mjs', 'plugin-settings.mjs', 'stdin-gate.mjs', 'system-tools.mjs', 'node-range.mjs'];
+const launcherChain = ['start-appium-mcp.mjs', 'allowlist.mjs', 'child-env.mjs', 'android-sdk.mjs', 'plugin-settings.mjs', 'stdin-gate.mjs', 'system-tools.mjs', 'node-range.mjs'];
 const launcherImports = [...readFileSync(new URL('./start-appium-mcp.mjs', import.meta.url), 'utf8').matchAll(/^import .* from '\.\/([\w.-]+)';$/gm)].map((m) => m[1]);
 assert.deepEqual([...launcherImports].sort(), launcherChain.slice(1).sort(), 'update launcherChain when the launcher imports change');
 for (const file of launcherChain) {
