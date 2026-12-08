@@ -1,5 +1,6 @@
 // Starts appium-mcp with a remote-server allowlist pinned to the exact URL
-// configured in the plugin settings (see allowlist.mjs).
+// configured in the plugin settings (see allowlist.mjs), which it reads itself
+// (see plugin-settings.mjs).
 //
 // appium-mcp and its whole dependency tree are pinned by runtime/package-lock.json.
 // On first start, and whenever the lockfile changes, they are installed with
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { allowRegexFor } from './allowlist.mjs';
 import { childEnv } from './child-env.mjs';
 import { findAndroidSdk } from './android-sdk.mjs';
+import { resolveSettings } from './plugin-settings.mjs';
 import { holdStdin } from './stdin-gate.mjs';
 import { nodeProblem } from './node-range.mjs';
 import { POWERSHELL, TASKKILL } from './system-tools.mjs';
@@ -431,9 +433,14 @@ function isRunning(pid) {
   }
 }
 
+// The plugin settings are read here, not passed by .mcp.json (see plugin-settings.mjs).
+const { remoteServerUrl, capabilitiesFile, source } = resolveSettings();
+// Shows in the client's MCP log that the launcher ran and where its settings came from.
+// The URL itself is not logged; the capabilities file path is not either (it can hold keys).
+log(`remote server URL: ${remoteServerUrl ? `set (from ${source.remoteServerUrl})` : 'not set, local devices only'}; capabilities file: ${capabilitiesFile ? `set (from ${source.capabilitiesFile})` : 'not set'}`);
 const env = {
   ...childEnv(process.env),
-  REMOTE_SERVER_URL_ALLOW_REGEX: allowRegexFor(process.env.SOMA_REMOTE_SERVER_URL),
+  REMOTE_SERVER_URL_ALLOW_REGEX: allowRegexFor(remoteServerUrl),
 };
 delete env.SOMA_REMOTE_SERVER_URL;
 // Without ANDROID_HOME or ANDROID_SDK_ROOT, appium-mcp cannot start adb (see android-sdk.mjs).
@@ -442,6 +449,8 @@ if (androidSdk) {
   env.ANDROID_HOME = androidSdk;
   log(`ANDROID_HOME was not set; using the Android SDK found at ${androidSdk}`);
 }
+if (capabilitiesFile) env.CAPABILITIES_CONFIG = capabilitiesFile;
+else delete env.CAPABILITIES_CONFIG;
 // Screenshots and saved page sources go to the OS temp folder unless these are set, where
 // other local users can read screenshots on a shared host. Default to private folders in
 // the data dir; a value the tester set is kept.
