@@ -1,1 +1,0 @@
-- **`appium-mcp` starts in Cowork.** The launcher now reads the remote server URL and capabilities file from your user settings file, since Cowork refused a server that took them from its config. Set them with SOMA installed at user scope. (#148)
