@@ -29,6 +29,11 @@ const REQUIRED_TOOLS = [
   'prepare_ios_simulator',
   'appium_prepare_ios_real_device',
 ];
+// appium-mcp tools whose names lack the `appium_` prefix. check-plugin.mjs reads this list to
+// find them in skills, commands, backends and agents (it finds `appium_*` names on its own), and
+// the run below checks that the server registers no other tool without the prefix, so a new one
+// is added here on the appium-mcp bump that brings it.
+const UNPREFIXED_TOOLS = ['select_device', 'generate_locators', 'prepare_ios_simulator'];
 // Includes the first npm ci install of appium-mcp, which is slow on a cold cache.
 const TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS ?? 480_000);
 
@@ -219,6 +224,18 @@ console.log(`Server exposes ${tools.size} tools`);
 const missing = REQUIRED_TOOLS.filter((t) => !tools.has(t));
 if (missing.length) await finish(1, `✘ Missing tools required by SOMA skills: ${missing.join(', ')}`);
 console.log(`✔ All ${REQUIRED_TOOLS.length} required tools present`);
+
+// A tool without the prefix that is not in UNPREFIXED_TOOLS would slip past check-plugin.mjs.
+// CI fails on it; elsewhere (check-setup on a tester's machine) it is only a warning, since the
+// server itself works.
+const unlisted = [...tools].filter((t) => !t.startsWith('appium_') && !UNPREFIXED_TOOLS.includes(t));
+if (unlisted.length) {
+  const msg = `appium-mcp registers tools without the appium_ prefix that are not in UNPREFIXED_TOOLS in scripts/mcp-smoke.mjs: ${unlisted.join(', ')}`;
+  if (process.env.CI) await finish(1, `✘ ${msg}`);
+  console.log(`⚠ ${msg}`);
+} else {
+  console.log(`✔ Every tool without the appium_ prefix is in UNPREFIXED_TOOLS`);
+}
 
 // With no remote_server_url configured, the launcher must block every remote server.
 const blocked = await request(3, 'tools/call', {
