@@ -1,0 +1,1 @@
+- **`appium-mcp` 3.0.0**, with the Appium 4 drivers (UiAutomator2 9, XCUITest 13). It needs Node.js 22.23.4+ within 22, 24.22.1+ within 24, or 26.12.1+; SOMA checks this before the install. (#156)
