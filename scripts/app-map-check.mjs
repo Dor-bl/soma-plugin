@@ -9,7 +9,7 @@
 // never reaches the session that runs the check. Every file name is printed quoted and escaped.
 // It reads only regular `*.json` files directly in the folder (no subfolders, no symlinks) and
 // changes nothing. Exit 0 when every map is valid, 1 when one is not, 2 when the folder cannot be read.
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -114,10 +114,36 @@ export function checkMap(name, text) {
   return result;
 }
 
+// Reads a map that lstat found to be a regular file, through one descriptor: it is opened without
+// following a symlink where the OS allows it (O_NOFOLLOW; not on Windows), must still be the same
+// regular file (device and inode) as the lstat result, and is read up to MAX_BYTES + 1 bytes only.
+// So a file replaced (by a symlink or another file) or grown after the lstat is never read whole.
+// Throws an error with code ECHANGED or EFBIG for those, or the open/read error.
+export function readMapFile(path, expected) {
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const st = fstatSync(fd, { bigint: true });
+    if (!st.isFile() || st.dev !== BigInt(expected.dev) || st.ino !== BigInt(expected.ino)) {
+      throw Object.assign(new Error('the file changed while being checked'), { code: 'ECHANGED' });
+    }
+    const buf = Buffer.alloc(MAX_BYTES + 1);
+    let length = 0;
+    while (length < buf.length) {
+      const n = readSync(fd, buf, length, buf.length - length, null);
+      if (!n) break;
+      length += n;
+    }
+    if (length > MAX_BYTES) throw Object.assign(new Error('the file is too large'), { code: 'EFBIG' });
+    return buf.toString('utf8', 0, length);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 // [{ name, status: 'OK' | 'INVALID' | 'SKIPPED', detail, platform }] for the folder's *.json files.
 // A file that cannot be read (EACCES, removed meanwhile) is reported as INVALID by its error code,
-// and the other maps are still checked. read is replaceable for the tests.
-export function checkFolder(dir, read = (path) => readFileSync(path, 'utf8')) {
+// and the other maps are still checked. read(path, lstat) is replaceable for the tests.
+export function checkFolder(dir, read = readMapFile) {
   const rows = [];
   for (const name of readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.json')).sort()) {
     const path = join(dir, name);
@@ -125,7 +151,7 @@ export function checkFolder(dir, read = (path) => readFileSync(path, 'utf8')) {
     const unreadable = (err) => ({ name, status: 'INVALID', platform: parsed?.platform, detail: `could not be read (${readError(err)})` });
     let stat;
     try {
-      stat = lstatSync(path);
+      stat = lstatSync(path, { bigint: true });
     } catch (err) {
       rows.push(parsed ? unreadable(err) : { name, status: 'SKIPPED', detail: `could not be read (${readError(err)})` });
       continue;
@@ -138,15 +164,18 @@ export function checkFolder(dir, read = (path) => readFileSync(path, 'utf8')) {
       rows.push({ name, status: 'SKIPPED', detail: 'not named <package-or-bundleId>.<android|ios>.<locale>.json, so the skills do not use it' });
       continue;
     }
-    if (stat.size > MAX_BYTES) {
-      rows.push({ name, status: 'INVALID', platform: parsed.platform, detail: `larger than ${MAX_BYTES / 1024} KB; not read` });
+    const tooLarge = { name, status: 'INVALID', platform: parsed.platform, detail: `larger than ${MAX_BYTES / 1024} KB; not read` };
+    if (stat.size > BigInt(MAX_BYTES)) {
+      rows.push(tooLarge);
       continue;
     }
     let text;
     try {
-      text = read(path);
+      text = read(path, stat);
     } catch (err) {
-      rows.push(unreadable(err));
+      if (err?.code === 'EFBIG') rows.push(tooLarge);
+      else if (err?.code === 'ECHANGED') rows.push({ name, status: 'INVALID', platform: parsed.platform, detail: 'replaced or changed while being checked; not read' });
+      else rows.push(unreadable(err));
       continue;
     }
     const r = checkMap(name, text);

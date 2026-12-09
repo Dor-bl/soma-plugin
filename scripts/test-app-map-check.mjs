@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkFolder, checkMap, displayName, formatReport, MAX_BYTES, parseMapName, readError } from './app-map-check.mjs';
+import { checkFolder, checkMap, displayName, formatReport, MAX_BYTES, parseMapName, readError, readMapFile } from './app-map-check.mjs';
 
 const script = fileURLToPath(new URL('./app-map-check.mjs', import.meta.url));
 
@@ -142,6 +142,40 @@ try {
   assert.deepEqual(deniedByName['com.example.shop.ios.en-US.json'], { name: 'com.example.shop.ios.en-US.json', status: 'INVALID', platform: 'ios', detail: 'could not be read (EACCES)' });
   assert.equal(deniedByName[name].status, 'OK');
   assert.match(formatReport(denied), /\n3 maps \(2 android, 1 ios\), 2 invalid$/);
+
+  // A map replaced or grown after the size and symlink checks is not read whole (#136 review):
+  // the read goes through one descriptor that must still be the checked file, and stops at MAX_BYTES + 1
+  const swap = join(dir, 'swap.app.android.en.json');
+  const other = join(dir, 'other.tmp');
+  const raceRow = (change) => {
+    writeFileSync(swap, JSON.stringify({ ...good, app: 'swap.app' }));
+    const row = checkFolder(dir, (path, st) => {
+      if (path === swap) change();
+      return readMapFile(path, st);
+    }).find((r) => r.name === 'swap.app.android.en.json');
+    unlinkSync(swap);
+    return row;
+  };
+  const grown = raceRow(() => writeFileSync(swap, ' '.repeat(MAX_BYTES + 1)));
+  assert.deepEqual([grown.status, grown.detail], ['INVALID', `larger than ${MAX_BYTES / 1024} KB; not read`], 'a map grown after the size check is not read');
+  const replaced = raceRow(() => {
+    writeFileSync(other, JSON.stringify({ ...good, app: 'swap.app' }));
+    renameSync(other, swap);
+  });
+  assert.deepEqual([replaced.status, replaced.detail], ['INVALID', 'replaced or changed while being checked; not read'], 'a map replaced after the checks is not read');
+  if (linked) {
+    const outside = join(dir, 'outside.txt');
+    writeFileSync(outside, ' '.repeat(MAX_BYTES + 10));
+    const relinked = raceRow(() => {
+      unlinkSync(swap);
+      symlinkSync(outside, swap);
+    });
+    assert.equal(relinked.status, 'INVALID', 'a map swapped for a symlink after the checks is not read');
+    assert.doesNotMatch(relinked.detail, /screen/);
+    unlinkSync(outside);
+  }
+  assert.equal(readMapFile(join(dir, name), lstatSync(join(dir, name), { bigint: true })), JSON.stringify(good));
+  console.log('✔ a map replaced or grown after the checks is not read');
 
   const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 30_000 });
   const invalid = run(dir);
