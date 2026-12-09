@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests for scripts/emulator-stop.mjs: `--stop` argument parsing and the stopped/running/unknown decision.
 import assert from 'node:assert/strict';
-import { commandRunsAvd, DEFAULT_STOP_SECONDS, killOutcome, leftAdb, parseStopArgs, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, DEFAULT_STOP_SECONDS, killOutcome, leftAdb, parseStopArgs, reusedSerials, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -96,6 +96,23 @@ await test('parseStopArgs rejects a timeout that is a flag, not finite, or not a
   for (const value of ['--cold', 'Infinity', '-Infinity', 'NaN', '0', '-5', '1e9999', 'abc', '']) {
     assert.ok(parseStopArgs(['Pixel_6', '--timeout', value]).error, `accepted --timeout ${JSON.stringify(value)}`);
   }
+});
+
+await test('reusedSerials drops a watched serial that another AVD took over while polling', () => {
+  const names = { 'emulator-5554': 'Pixel_7', 'emulator-5556': 'Pixel_6', 'emulator-5558': null, 'emulator-5560': 'Pixel_7' };
+  const nameOf = (serial) => names[serial];
+  const devices = [
+    { serial: 'emulator-5554', state: 'device' }, // reused by another AVD: dropped
+    { serial: 'emulator-5556', state: 'device' }, // still the approved AVD: kept
+    { serial: 'emulator-5558', state: 'device' }, // name unreadable: kept
+    { serial: 'emulator-5560', state: 'device' }, // another AVD, but never watched
+    { serial: 'emulator-5562', state: 'offline' }, // offline: not named, kept
+  ];
+  const watched = ['emulator-5554', 'emulator-5556', 'emulator-5558', 'emulator-5562'];
+  assert.deepEqual(reusedSerials({ watched, devices, nameOf, name: 'Pixel_6' }), ['emulator-5554']);
+  assert.deepEqual(reusedSerials({ watched, devices: [], nameOf, name: 'Pixel_6' }), []);
+  // Once dropped, a serial adb still lists for the other AVD no longer holds the stop open
+  assert.equal(stopState({ adb: { ok: true, serials: ['emulator-5554'] }, proc: false, targets: [] }), 'stopped');
 });
 
 await test('stopState says stopped only when both observers read cleanly and show nothing', () => {

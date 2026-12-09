@@ -49,6 +49,18 @@ export function sameAvd(nameNow, name) {
   return nameNow === name ? 'same' : 'other';
 }
 
+// While polling for the stop: the watched serials that adb now lists online as another AVD.
+// Once the approved emulator exits, another AVD can take over its serial; that one was never
+// approved, and the approved instance has left it, so it is no longer watched. A serial that is
+// offline or whose name cannot be read stays watched. devices: [{ serial, state }] from
+// `adb devices`; nameOf(serial) reads the AVD name again.
+export function reusedSerials({ watched, devices, nameOf, name }) {
+  return devices
+    .filter((d) => d.state === 'device' && watched.includes(d.serial))
+    .map((d) => d.serial)
+    .filter((serial) => sameAvd(nameOf(serial), name) === 'other');
+}
+
 // After an unclear kill: 'left' once the emulator leaves adb's online devices within graceMs,
 // 'online' when it was still online at the last read that worked, 'unknown' when no
 // `adb devices` read worked. isOnline() is true while adb lists it as `device`, false once it

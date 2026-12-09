@@ -19,7 +19,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
-import { commandRunsAvd, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, reusedSerials, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
 import { findAndroidSdk } from './android-sdk.mjs';
 
 const isWindows = process.platform === 'win32';
@@ -189,10 +189,20 @@ if (args[0] === '--stop') {
     }
   }
   // Both observers must be read: a failed `adb devices` or process list is 'unknown', never
-  // 'stopped', so it can't be reported as STOPPED while the emulator is still up
+  // 'stopped', so it can't be reported as STOPPED while the emulator is still up. A watched
+  // serial that adb now names as another AVD is dropped, as before the stop commands; the
+  // process check for the requested AVD still has to show it gone.
   const observe = () => {
     const devices = exec(ADB, ['devices']);
-    const serials = devices.out.split(/\r?\n/).slice(1).map((l) => l.trim().split(/\s+/)[0]).filter(Boolean);
+    const listed = devices.out.split(/\r?\n/).slice(1).map((l) => l.trim().split(/\s+/)).filter(([s]) => s)
+      .map(([serial, state]) => ({ serial, state }));
+    if (devices.ok) {
+      for (const serial of reusedSerials({ watched, devices: listed, nameOf: avdName, name })) {
+        console.log(`no longer watching: ${serial} now runs another AVD`);
+        reused(serial);
+      }
+    }
+    const serials = listed.map((d) => d.serial);
     const left = serials.filter((s) => watched.includes(s));
     return { state: stopState({ adb: { ok: devices.ok, serials }, proc: avdProcessRunning(name), targets: watched }), left };
   };
