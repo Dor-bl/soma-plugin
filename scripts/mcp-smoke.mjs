@@ -220,6 +220,17 @@ const missing = REQUIRED_TOOLS.filter((t) => !tools.has(t));
 if (missing.length) await finish(1, `✘ Missing tools required by SOMA skills: ${missing.join(', ')}`);
 console.log(`✔ All ${REQUIRED_TOOLS.length} required tools present`);
 
+// Tool parameters the skills and device-runner pass. A rename upstream would make
+// the server reject or ignore them, so check the input schemas too.
+const REQUIRED_PARAMS = {
+  appium_screenshot: ['maxWidth', 'returnRawBase64'],
+};
+const schemas = new Map(list.result.tools.map((t) => [t.name, t.inputSchema?.properties ?? {}]));
+const missingParams = Object.entries(REQUIRED_PARAMS).flatMap(([tool, params]) =>
+  params.filter((p) => !(p in schemas.get(tool))).map((p) => `${tool}.${p}`));
+if (missingParams.length) await finish(1, `✘ Missing tool parameters required by SOMA skills: ${missingParams.join(', ')}`);
+console.log('✔ Required tool parameters present');
+
 // With no remote_server_url configured, the launcher must block every remote server.
 const blocked = await request(3, 'tools/call', {
   name: 'appium_session_management',

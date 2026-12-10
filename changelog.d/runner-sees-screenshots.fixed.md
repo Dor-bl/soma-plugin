@@ -1,0 +1,1 @@
+- **The test runner can look at screenshots** in Cowork and wherever the saved file is out of reach: it asks Appium for the image inline instead of opening the saved PNG, so visual checks no longer need the tester to upload a screenshot. (#PR)
