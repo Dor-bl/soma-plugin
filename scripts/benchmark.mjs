@@ -18,7 +18,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanGoal, consolePort, measure, parseEvents, promptFor, redactHome, refereeOutcome, streamFileName, summarise, toMarkdown } from './benchmark-stats.mjs';
+import { cleanGoal, consolePort, deviceInfo, deviceLine, measure, parseEvents, promptFor, redactHome, refereeOutcome, streamFileName, summarise, toMarkdown } from './benchmark-stats.mjs';
 import { TASKKILL } from './system-tools.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]+$/, '');
@@ -147,6 +147,14 @@ function requireUnlockedDevice() {
   }
 }
 
+// Recorded once in the results, so a published table names the image and screen it ran on
+const device = deviceInfo({
+  props: adb('shell getprop').stdout,
+  size: adb('shell wm size').stdout,
+  density: adb('shell wm density').stdout,
+});
+console.log(deviceLine(device));
+
 let running = null;
 let workspace = null;
 let referee = null;
@@ -181,8 +189,8 @@ if (keepStreams) {
 function writeReports() {
   const models = [...new Set(results.map((r) => r.model).filter(Boolean))];
   const table = toMarkdown(summarise(results));
-  writeFileSync(join(outDir, `${stamp}.json`), JSON.stringify({ date: stamp, suite, ...(androidWorld ? { androidWorld: suiteFile.androidWorld } : {}), models, runsPerCell: runs, adbDevice: serial, appiumMcp: appiumMcpVersion(), results }, null, 2));
-  writeFileSync(join(outDir, `${stamp}.md`), `Model: ${models.join(', ') || 'unknown'}; runs per task and arm: ${runs}\n\n${table}\n`);
+  writeFileSync(join(outDir, `${stamp}.json`), JSON.stringify({ date: stamp, suite, ...(androidWorld ? { androidWorld: suiteFile.androidWorld } : {}), models, runsPerCell: runs, adbDevice: serial, device, appiumMcp: appiumMcpVersion(), results }, null, 2));
+  writeFileSync(join(outDir, `${stamp}.md`), `Model: ${models.join(', ') || 'unknown'}; runs per task and arm: ${runs}\n\n${deviceLine(device)}\n\n${table}\n`);
   return table;
 }
 // Interleaved, so drift (a warming emulator, a busy machine) hits both arms alike
