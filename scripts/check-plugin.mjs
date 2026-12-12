@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRange } from './node-range.mjs';
+import { toolPattern as appiumToolPattern } from './tool-names.mjs';
 import { changelogProblems, FRAGMENT_DIR, fragmentProblems, isFragmentFile } from './release.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -476,12 +477,14 @@ for (const p of promptFiles) {
 // REQUIRED_TOOLS, so the smoke test catches an upstream rename or removal before a
 // tester's run does. `appium_*` names are found by their prefix; the few tools without it
 // (select_device, generate_locators, prepare_ios_simulator) are listed in UNPREFIXED_TOOLS in
-// mcp-smoke.mjs, which also checks that the server registers no others.
+// mcp-smoke.mjs, which also checks that the server registers no others. An unprefixed name that
+// is not in that list (a typo such as `select_devices`, or a tool the pinned server dropped) is
+// not recognised as a tool, so it is not caught here.
 const unprefixedTools = [
   ...(read('scripts/mcp-smoke.mjs').match(/const UNPREFIXED_TOOLS = \[([\s\S]*?)\];/)?.[1] ?? '').matchAll(/'([\w-]+)'/g),
 ].map((m) => m[1]);
 if (!unprefixedTools.length) fail('scripts/mcp-smoke.mjs: no UNPREFIXED_TOOLS list found');
-const toolPattern = new RegExp(`\\b(?:${['appium_\\w+', ...unprefixedTools].join('|')})\\b`, 'g');
+const toolPattern = appiumToolPattern(unprefixedTools);
 const toolFiles = [...promptFiles, ...agentFiles.map((f) => `agents/${f}`)];
 for (const p of toolFiles) {
   const named = new Set([...read(p).matchAll(toolPattern)].map((m) => m[0]));

@@ -3,11 +3,13 @@
 // stdio and checks that the tools the SOMA skills rely on are still exposed,
 // and that remote servers are blocked when no remote URL is configured.
 // Used by CI and by the check-setup skill.
-// Exit codes: 0 OK, 1 failed (crash, protocol error, missing tools, remote not blocked),
+// Exit codes: 0 OK, 1 failed (crash, protocol error, missing tools, remote not blocked, and in
+// CI only, a tool without the appium_ prefix missing from UNPREFIXED_TOOLS),
 // 2 timed out (inconclusive), 130 interrupted.
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isStrictCi, unlistedUnprefixed } from './tool-names.mjs';
 import { createProcessTree, parseSnapshot, takeSnapshots, killCommand, SNAPSHOT_COMMAND, watchCommand } from './process-tree.mjs';
 
 const REQUIRED_TOOLS = [
@@ -226,16 +228,12 @@ if (missing.length) await finish(1, `✘ Missing tools required by SOMA skills: 
 console.log(`✔ All ${REQUIRED_TOOLS.length} required tools present`);
 
 // A tool without the prefix that is not in UNPREFIXED_TOOLS would slip past check-plugin.mjs.
-// CI fails on it; elsewhere (check-setup on a tester's machine) it is only a warning, since the
-// server itself works.
-const unlisted = [...tools].filter((t) => !t.startsWith('appium_') && !UNPREFIXED_TOOLS.includes(t));
-if (unlisted.length) {
-  const msg = `appium-mcp registers tools without the appium_ prefix that are not in UNPREFIXED_TOOLS in scripts/mcp-smoke.mjs: ${unlisted.join(', ')}`;
-  if (process.env.CI) await finish(1, `✘ ${msg}`);
-  console.log(`⚠ ${msg}`);
-} else {
-  console.log(`✔ Every tool without the appium_ prefix is in UNPREFIXED_TOOLS`);
-}
+// CI fails on it, but only after the remote-server check below has run; elsewhere (check-setup
+// on a tester's machine) it is only a warning, since the server itself works.
+const unlisted = unlistedUnprefixed(tools, UNPREFIXED_TOOLS);
+const unlistedMsg = `appium-mcp registers tools without the appium_ prefix that are not in UNPREFIXED_TOOLS in scripts/mcp-smoke.mjs: ${unlisted.join(', ')}`;
+if (!unlisted.length) console.log('✔ Every tool without the appium_ prefix is in UNPREFIXED_TOOLS');
+else if (!isStrictCi(process.env)) console.log(`⚠ ${unlistedMsg}`);
 
 // With no remote_server_url configured, the launcher must block every remote server.
 const blocked = await request(3, 'tools/call', {
@@ -246,4 +244,6 @@ const blockedText = JSON.stringify(blocked.result ?? blocked.error ?? {});
 if (!/Invalid remoteServerUrl/.test(blockedText)) {
   await finish(1, `✘ Remote server was not blocked without a configured URL: ${blockedText.slice(0, 300)}`);
 }
-await finish(0, '✔ Remote servers are blocked when no remote URL is configured');
+console.log('✔ Remote servers are blocked when no remote URL is configured');
+if (unlisted.length && isStrictCi(process.env)) await finish(1, `✘ ${unlistedMsg}`);
+await finish(0, '✔ Smoke test passed');
