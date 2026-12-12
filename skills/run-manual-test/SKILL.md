@@ -24,7 +24,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 - Find: `appium_find_element` per step (prefer accessibility id or id; xpath only when nothing else works). Avoid `generate_locators`: its output is tens of KB per screen.
 - Act: `appium_gesture` to tap or swipe (`action=scroll_to_element` for off-screen elements), `appium_set_value` to type, `appium_app_lifecycle` to install, launch or stop the app.
 - Verify: `appium_get_text` on the element, or `appium_get_page_source` with `saveToFile=true` and a `selector` (XPath), which returns summaries of the matching nodes. A summary is not proof of absence, a count or a missing attribute (it stops at 100 nodes); for those, read the full saved XML. Never judge a screen from the path alone.
-- Screenshot: `appium_screenshot` with `maxWidth` (about 400 for a check, 720 for evidence). It returns the saved PNG's path: view it with the Read tool and quote the path exactly as returned.
+- Screenshot: `appium_screenshot` with `maxWidth` (about 400 for a check, 720 for evidence). To look at the screen, pass `returnRawBase64: true`: the image comes back inline, also where the Read tool cannot reach the saved file (Cowork). For evidence, save it (the default) and quote the returned path exactly. Never ask the tester for a screenshot of a screen you can capture.
 - Read files appium-mcp saved (XML, PNG) with the Read tool on the returned path, never with a shell command.
 - Right after an action, a find by text can miss once while the screen settles: retry once. Element ids go stale after a re-render (a toggle, a dialog): find the element again. Page source read right after navigation can be empty: read it again.
 
