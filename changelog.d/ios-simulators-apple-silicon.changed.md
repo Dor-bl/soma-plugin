@@ -1,0 +1,1 @@
+- **iOS simulators need an Apple silicon Mac** with `appium-mcp` 3.0.0: its simulator library ships only an arm64 build, so Intel Macs list no simulators. (#157)
