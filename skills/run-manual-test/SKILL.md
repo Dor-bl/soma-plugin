@@ -43,6 +43,7 @@ Before creating the session, show the tester one summary and wait for a single e
 - the app to install or launch (exact package/bundle ID or file path), and for a file, the package/bundle ID and signer found above
 - on Android, whether to auto-grant the app's runtime permissions (default: no)
 - the numbered steps you will execute, listed back when they came from a file, a link or a long paste, and the test case's Cleanup section if it has one
+- the text in those steps, the preconditions, the test data and the Cleanup as the device shows or takes it (labels, text to type, expected results): a `\` that the format uses as an escape is not part of that text, so drop it and say so. In Markdown, that is a `\` before an ASCII punctuation character (`\|`, `\*`, `\_`, `\+` and the like), except inside code spans and code blocks, where it is literal; a `\|` in a table cell is an escape even inside a code span. In Jira wiki markup, it is a `\` before `|`, `*`, `_`, `[`, `{`, `+`, `-`, `^` or `~`, except inside `{code}` and `{noformat}` blocks. Keep every other backslash, and every backslash in a plain-text test case, which has no escapes
 
 Execute only what was confirmed.
 
