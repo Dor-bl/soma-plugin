@@ -1,24 +1,11 @@
-<div align="center">
-
-<img src="assets/logo-wordmark.svg" alt="SOMA - Spear of Mobile Agents" width="480">
+![SOMA - Spear of Mobile Agents](assets/logo-wordmark.svg)
 
 *A Claude plugin for mobile QA testers: run manual test cases on real devices, triage failures, and write bug reports.*
 
 [![CI](https://github.com/Dor-bl/soma-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/Dor-bl/soma-plugin/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)](.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-Apache%202.0-green.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Claude Plugin](https://img.shields.io/badge/Claude-plugin-D97757?logo=anthropic&logoColor=white)](https://docs.claude.com/en/docs/claude-code/plugins)
-[![Codex Plugin](https://img.shields.io/badge/Codex-plugin%20(experimental)-412991)](#in-codex-experimental)
 [![Powered by appium-mcp](https://img.shields.io/badge/powered%20by-appium--mcp-662d91?logo=appium&logoColor=white)](https://github.com/appium/appium-mcp)
-![Status](https://img.shields.io/badge/status-beta-yellow.svg)
-
-![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
-![iOS](https://img.shields.io/badge/iOS-000000?logo=apple&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-22.19%2B%20%7C%2024%2B-339933?logo=nodedotjs&logoColor=white)
-[![Engine: Appium](https://img.shields.io/badge/engine-Appium%20(default)-662d91?logo=appium&logoColor=white)](backends/appium.md)
-[![Engine: Google Artemis](https://img.shields.io/badge/engine-Google%20Artemis%20(optional)-4285F4?logo=google&logoColor=white)](backends/artemis.md)
-
-</div>
 
 ---
 
@@ -28,14 +15,7 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 
 **No code required.** Manual QA can use SOMA as is: describe a test case in plain language, watch it run on a device, and get a bug report when something fails. Generating automated tests (`/soma:gen-test`) is optional.
 
-<p align="center">
-  <a href="benchmarks/README.md#rerun-after-device-runner-2026-11-19">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
-      <img src="assets/benchmark-light.svg" alt="Benchmark on the Android Settings app, 3 tasks x 3 runs per arm, mean per run, plain Claude Code with appium-mcp against the same with SOMA: context per turn 38.0k to 19.4k tokens (-49%), total tokens 678k to 408k (-40%), cost per run $0.182 to $0.176 (-3%), wall time 76 s to 86 s (+13%). Runs passed: plain 8/9, SOMA 9/9." width="720">
-    </picture>
-  </a>
-</p>
+[![Benchmark on the Android Settings app, 3 tasks x 3 runs per arm, mean per run, plain Claude Code with appium-mcp against the same with SOMA: context per turn 38.0k to 19.4k tokens (-49%), total tokens 678k to 408k (-40%), cost per run $0.182 to $0.176 (-3%), wall time 76 s to 86 s (+13%). Runs passed: plain 8/9, SOMA 9/9.](assets/benchmark-light.svg)](benchmarks/README.md#rerun-after-device-runner-2026-11-19)
 
 ## 📦 What's inside
 
