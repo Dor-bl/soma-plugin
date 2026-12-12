@@ -2,7 +2,7 @@
 // Tests for scripts/skill-size.mjs: description reading, plugin file references, sizes and deltas.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { approxTokens, bytes, description, formatTable, listEntries, measure, overBudget, parseArgs, pluginRefs, withDelta } from './skill-size.mjs';
+import { approxTokens, bytes, description, formatTable, listEntries, listingBytes, measure, overBudget, parseArgs, pluginRefs, withDelta } from './skill-size.mjs';
 
 let passed = 0;
 const test = (name, fn) => {
@@ -42,6 +42,7 @@ const files = {
   'skills/a/SKILL.md': '---\nname: a\ndescription: Short.\n---\nUse ${CLAUDE_PLUGIN_ROOT}/backends/x.md and ${CLAUDE_PLUGIN_ROOT}/backends/gone.md\n',
   'backends/x.md': 'x'.repeat(10),
   'agents/r.md': '---\nname: r\ndescription: Agent.\n---\nBody\n',
+  'commands/c.md': '---\ndescription: Cmd\n---\nUse the a skill.\n',
 };
 const read = (p) => files[p] ?? null;
 const entries = [
@@ -49,6 +50,7 @@ const entries = [
   { kind: 'skill', name: 'b', path: 'skills/b/SKILL.md' },
   { kind: 'agent', name: 'r', path: 'agents/r.md' },
 ];
+const withCommand = [...entries.slice(0, 2), { kind: 'command', name: 'c', path: 'commands/c.md' }, entries[2]];
 
 test('measure sizes each file, its description and the files it points at', () => {
   const [a, b, r] = measure(entries, read);
@@ -75,9 +77,16 @@ test('overBudget flags skills only, strictly above the limit', () => {
   assert.deepEqual(overBudget(rows, size).map((r) => r.name), []);
   assert.deepEqual(overBudget(rows, size - 1).map((r) => r.name), ['a']);
   assert.deepEqual(overBudget(rows, 1).map((r) => r.name), ['a']); // the agent is not counted
+  assert.deepEqual(overBudget(measure(withCommand, read), 1).map((r) => r.name), ['a']); // nor the command
 });
 
-test('formatTable marks skills over the target and totals skills only', () => {
+test('listingBytes sums descriptions per kind, skipping missing files', () => {
+  assert.deepEqual(listingBytes(measure(withCommand, read)), { total: 15, skill: 6, command: 3, agent: 6 });
+  assert.deepEqual(listingBytes(measure(entries, read)), { total: 12, skill: 6, agent: 6 });
+  assert.deepEqual(listingBytes([]), { total: 0 });
+});
+
+test('formatTable marks skills over the target, totals skill files only and lists every description', () => {
   const rows = withDelta(measure(entries, read), []);
   const out = formatTable(rows, { target: 10, showDelta: true });
   const aLine = out.split('\n').find((l) => l.startsWith('skill  a'));
@@ -85,7 +94,11 @@ test('formatTable marks skills over the target and totals skills only', () => {
   assert.match(aLine, /backends\/gone\.md \(missing\), backends\/x\.md \(10\)/);
   assert.match(out, /Δ base/);
   assert.match(out, new RegExp(`Skills: ${rows[0].bytes} bytes`));
-  assert.match(out, /descriptions in every session's listing: 6 bytes/);
+  assert.match(out, /Descriptions in every session's listing: 12 bytes \(~3 tok\) \(skills 6, agents 6\)/);
+  const withCmd = formatTable(measure(withCommand, read), { target: 10 });
+  assert.match(withCmd, /^command  c +\d+ +\d+ +3$/m);
+  assert.match(withCmd, /listing: 15 bytes \(~4 tok\) \(skills 6, commands 3, agents 6\)/);
+  assert.match(withCmd, new RegExp(`Skills: ${rows[0].bytes} bytes`)); // commands are not in the skills total
   assert.doesNotMatch(formatTable(rows), /Δ base/);
 });
 
@@ -99,12 +112,14 @@ test('parseArgs accepts the documented options and rejects the rest', () => {
   assert.throws(() => parseArgs(['--verbose']), /unknown option/);
 });
 
-test('listEntries finds every skill and agent in this repo', () => {
+test('listEntries finds every skill, command and agent in this repo, in that order', () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const found = listEntries(root);
   assert.ok(found.some((e) => e.kind === 'skill' && e.name === 'run-manual-test' && e.path === 'skills/run-manual-test/SKILL.md'));
   assert.ok(found.some((e) => e.kind === 'agent' && e.name === 'device-runner'));
-  assert.ok(found.findIndex((e) => e.kind === 'agent') > found.findLastIndex((e) => e.kind === 'skill'));
+  assert.ok(found.some((e) => e.kind === 'command' && e.name === 'run-test' && e.path === 'commands/run-test.md'));
+  assert.ok(found.findIndex((e) => e.kind === 'command') > found.findLastIndex((e) => e.kind === 'skill'));
+  assert.ok(found.findIndex((e) => e.kind === 'agent') > found.findLastIndex((e) => e.kind === 'command'));
 });
 
 console.log(`\n${passed} tests passed`);
