@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRange } from './node-range.mjs';
+import { toolPattern as appiumToolPattern } from './tool-names.mjs';
 import { changelogProblems, FRAGMENT_DIR, fragmentProblems, isFragmentFile } from './release.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -472,13 +473,21 @@ for (const p of promptFiles) {
   }
 }
 
-// Every `appium_*` tool a skill, command, backend or agent file names must be in
+// Every appium-mcp tool a skill, command, backend or agent file names must be in
 // REQUIRED_TOOLS, so the smoke test catches an upstream rename or removal before a
-// tester's run does. Tools without the `appium_` prefix (select_device, generate_locators,
-// prepare_ios_simulator) cannot be told apart from other names and are still added by hand.
+// tester's run does. `appium_*` names are found by their prefix; the few tools without it
+// (select_device, generate_locators, prepare_ios_simulator) are listed in UNPREFIXED_TOOLS in
+// mcp-smoke.mjs, which also checks that the server registers no others. An unprefixed name that
+// is not in that list (a typo such as `select_devices`, or a tool the pinned server dropped) is
+// not recognised as a tool, so it is not caught here.
+const unprefixedTools = [
+  ...(read('scripts/mcp-smoke.mjs').match(/const UNPREFIXED_TOOLS = \[([\s\S]*?)\];/)?.[1] ?? '').matchAll(/'([\w-]+)'/g),
+].map((m) => m[1]);
+if (!unprefixedTools.length) fail('scripts/mcp-smoke.mjs: no UNPREFIXED_TOOLS list found');
+const toolPattern = appiumToolPattern(unprefixedTools);
 const toolFiles = [...promptFiles, ...agentFiles.map((f) => `agents/${f}`)];
 for (const p of toolFiles) {
-  const named = new Set([...read(p).matchAll(/\bappium_\w+/g)].map((m) => m[0]));
+  const named = new Set([...read(p).matchAll(toolPattern)].map((m) => m[0]));
   for (const tool of named) {
     if (!smokeTools.has(tool)) fail(`${p}: appium-mcp tool ${tool} is not in REQUIRED_TOOLS in scripts/mcp-smoke.mjs`);
   }

@@ -64,6 +64,8 @@ jobs:
         run: node scripts/test-release.mjs
       - name: Node.js range tests
         run: node scripts/test-node-range.mjs
+      - name: Tool name tests
+        run: node scripts/test-tool-names.mjs
 
   docs:
     name: Markdown lint and links
