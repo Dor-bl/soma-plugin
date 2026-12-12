@@ -11,6 +11,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 - Platform and app under test: package/bundle ID, or local path to the .apk/.app/.ipa
 - The area or goal to explore (e.g. "checkout with a coupon"), and anything off limits (real payments, deleting data, sending messages)
 - Test account to use, if login is needed
+- Whether to add an accessibility pass (default: no). Ask only if the tester mentioned accessibility, screen readers or touch targets; otherwise leave it off. Appium only.
 - With Artemis: the device serial. List connected devices with `adb devices -l` (read-only, local only; Artemis has no remote mode) and ask the tester to pick if more than one is attached. This serial goes in the confirmation and in every Artemis call. If no device is listed in state `device` (none attached, `offline` or `unauthorized`), stop and ask the tester to connect, authorize or start one, or to choose another engine; do not boot an emulator without their yes. If the chosen device is locked, ask the tester to unlock it.
 
 ## Engine
@@ -48,6 +49,7 @@ Before creating the session, show the tester one summary and wait for a single e
 - on Android, whether to auto-grant the app's runtime permissions (default: no)
 - with Appium, whether to keep app data (default: yes, `noReset: true`) or start from a clean app
 - the area to explore and the limits agreed above
+- whether the accessibility pass is on (Appium only)
 
 Explore only what was confirmed.
 
@@ -57,9 +59,10 @@ Explore only what was confirmed.
 3. Walk the area: main path first, then edge cases (empty fields, back navigation, rotation, invalid input, repeated taps). For a setting, read and note its current value first, change it, verify, then restore it. Use the budget the tester gave (screens or time) and say how much of it was used.
 4. With Appium, read each screen from structured state, the targeted way: `appium_find_element` plus `appium_get_text` or an attribute for one element (a setting's value before, after and once restored), or `appium_get_page_source` with `saveToFile=true` and a `selector` (or `pattern`) for the elements you need, never inline: the full XML overflows the tool result. Read the full saved XML only when a check needs it (absence, a count, a missing attribute): a selector summary is not proof of absence, and `pattern` misses off-screen rows.
 5. Take one screenshot per screen covered and keep its saved path: with Appium (`maxWidth` about 400) the path quoted in full as the tool returned it; with Artemis the uniquely named copy the engine file tells you to make, since the live file is overwritten by the next capture. For anything suspicious, also capture the steps that led there (for Artemis, the trace from `mobile_inspect_trace`), and with Appium one evidence screenshot (`maxWidth` about 720) on that screen before navigating away. Look at screenshots with the Read tool. When re-trying a finding, check it from structured state, not another screenshot, unless it is visual (colors, layout). Say when a finding was judged visually rather than from structured state.
-6. Stay inside the agreed area and limits. Stop and ask before anything irreversible.
-7. With maps on, write the locators you kept (used successfully and unique on their screen) to the map file and tell the tester its path.
-8. Close the session at the end.
+6. With the accessibility pass on, read `${CLAUDE_PLUGIN_ROOT}/skills/explore-app/accessibility.md` before you walk and run its checks on each covered screen from the saved page source.
+7. Stay inside the agreed area and limits. Stop and ask before anything irreversible.
+8. With maps on, write the locators you kept (used successfully and unique on their screen) to the map file and tell the tester its path.
+9. Close the session at the end.
 
 ## Report format
 A session sheet, in this order:
@@ -68,6 +71,7 @@ A session sheet, in this order:
 - **Covered**: the screens and paths walked, and the edge cases tried.
 - **Not covered**: what in the area was left out and why (budget, a limit, blocked by a bug, needs another account or data). Write "nothing" only if the whole area was walked.
 - **Findings**, most severe first: what happened, steps to get there, evidence (screenshot path), observed or suspected, how many tries and how many reproduced, and a suggested severity using the `bug-report` scale (crash/data loss, blocks a core flow, workaround exists, cosmetic), marked as a suggestion.
+- **Accessibility** (only with the pass on): the format in `accessibility.md`.
 - **Questions**: behavior that may be intended (ask the team, not a finding), and anything that blocked the session.
 
 Offer `bug-report` for confirmed findings and `run-manual-test` to turn a finding into a repeatable check.
