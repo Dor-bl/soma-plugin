@@ -106,6 +106,18 @@ const FRAGMENT_NAME = /^([a-z0-9][a-z0-9-]*)\.([a-z]+)\.md$/;
 // .gitkeep) and Windows thumbnails
 export const isFragmentFile = (name) => name !== 'README.md' && name !== 'Thumbs.db' && !name.startsWith('.');
 
+// What a changelog.d/ folder holds: the fragment file names, and any subfolders
+// (entries belong directly in changelog.d/; a subfolder is reported, never read)
+export function readFragmentDir(dir) {
+  const entries = existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : [];
+  return {
+    files: entries.filter((e) => e.isFile() && isFragmentFile(e.name)).map((e) => e.name).sort(),
+    folders: entries.filter((e) => e.isDirectory()).map((e) => e.name).sort(),
+  };
+}
+export const folderProblem = (folders) =>
+  `${folders.map((f) => `${FRAGMENT_DIR}/${f}/`).join(', ')}: no folders in ${FRAGMENT_DIR}/; put each entry file directly in it`;
+
 // Problems with fragments given as [{ name, text }]: the name's form and group,
 // and that the file holds exactly one entry of at most MAX_ENTRY characters.
 export function fragmentProblems(fragments) {
@@ -118,6 +130,10 @@ export function fragmentProblems(fragments) {
     }
     // Own keys only: an inherited name such as "constructor" is not a group
     if (!Object.hasOwn(GROUPS, m[2])) problems.push(`${name}: unknown group "${m[2]}"; use one of ${Object.keys(GROUPS).join(', ')}`);
+    if (!text.trim()) {
+      problems.push(`${name}: the file is empty; write the entry in it`);
+      continue;
+    }
     const lines = text.replace(/\r\n/g, '\n').trim().split('\n');
     if (!lines[0].startsWith('- ')) problems.push(`${name}: start the entry with "- "`);
     if (lines.some((l) => !l.trim())) problems.push(`${name}: one entry only, without blank lines`);
@@ -131,9 +147,10 @@ export function fragmentProblems(fragments) {
 }
 
 // The "###" groups of a section, built from fragments: groups in GROUPS order,
-// entries in each by the first "#123" they cite, then by file name.
+// entries in each by the last "#123" they cite (the PR or issue an entry ends with),
+// then by file name.
 export function fragmentGroups(fragments) {
-  const number = (f) => Number(/#(\d+)/.exec(f.text)?.[1] ?? Infinity);
+  const number = (f) => Number([...f.text.matchAll(/#(\d+)/g)].at(-1)?.[1] ?? Infinity);
   const byGroup = new Map();
   for (const f of fragments) {
     const group = FRAGMENT_NAME.exec(f.name)[2];
@@ -160,9 +177,18 @@ function unreleasedBounds(text) {
 // Returns the changelog with the version's heading dated. If the heading does not
 // exist yet, it is created from the fragments, under the summary (from --summary,
 // or else the text already under Unreleased), which then leaves Unreleased.
+// A heading prepared earlier is only dated, so fragments or a --summary given
+// with one are refused rather than dropped.
 export function cutChangelog(text, version, date, { fragments = [], summary = '' } = {}) {
   const dated = `## [${version}] - ${date}`;
-  if (heading(version).test(text)) return text.replace(heading(version), dated);
+  if (heading(version).test(text)) {
+    const dropped = [fragments.length && `${fragments.length} ${FRAGMENT_DIR}/ entries`, summary.trim() && 'the --summary text'].filter(Boolean);
+    if (dropped.length) {
+      throw new Error(`CHANGELOG.md already has a ${version} heading, which release.mjs only dates, so ${dropped.join(' and ')} would be dropped. ` +
+        `Remove the heading so release.mjs builds the section, or move them into it by hand and delete the ${FRAGMENT_DIR}/ files`);
+    }
+    return text.replace(heading(version), dated);
+  }
   const bounds = unreleasedBounds(text);
   if (!bounds) throw new Error('CHANGELOG.md: "## [Unreleased]" heading not found');
   // Checked here because check-plugin.mjs, run after the cut, does not see them
@@ -269,9 +295,10 @@ function main(argv) {
     run('git', ['fetch', '--quiet', 'origin', 'develop', 'main']);
     const show = (ref, f) => run('git', ['show', `${ref}:${f}`]);
     const changelog = show('origin/develop', 'CHANGELOG.md');
-    // Empty output when develop has no changelog.d/
-    const fragments = run('git', ['ls-tree', '--name-only', 'origin/develop', `${FRAGMENT_DIR}/`])
-      .split('\n').filter(Boolean).map((p) => p.slice(p.lastIndexOf('/') + 1));
+    // Empty output when develop has no changelog.d/. Files ("blob") only: a subfolder
+    // ("tree") is no entry, and check-plugin.mjs fails on it in CI
+    const fragments = run('git', ['ls-tree', 'origin/develop', `${FRAGMENT_DIR}/`])
+      .split('\n').filter((l) => l.split(/\s/)[1] === 'blob').map((l) => l.slice(l.lastIndexOf('/') + 1));
     const problem = promoteProblem(version, show('origin/develop', '.claude-plugin/plugin.json'), show('origin/main', '.claude-plugin/plugin.json'), changelog, fragments);
     if (problem) fail(problem);
     const open = run('gh', ['pr', 'list', '--base', 'main', '--head', 'develop', '--state', 'open', '--json', 'url', '--jq', '.[].url']);
@@ -285,8 +312,7 @@ function main(argv) {
 
   if (argv[0] === '--pending') {
     // CI runs this on PRs into main: anything still in changelog.d/ would ship unlisted
-    const dir = path(FRAGMENT_DIR);
-    const pending = existsSync(dir) ? readdirSync(dir).filter(isFragmentFile) : [];
+    const pending = readFragmentDir(path(FRAGMENT_DIR)).files;
     if (pending.length) {
       fail(`${pending.map((n) => `${FRAGMENT_DIR}/${n}`).join(', ')}: merged after the release PR, so this would ship without listing them. ` +
         'Cut a new version that includes them (release.mjs <version> --pr), or revert them on develop');
@@ -333,11 +359,11 @@ function main(argv) {
 
   // Read after the switch above, so --pr releases develop's fragments
   const changelog = readFileSync(path('CHANGELOG.md'), 'utf8');
-  const prepared = heading(version).test(changelog);
   const fragmentDir = path(FRAGMENT_DIR);
-  const fragments = prepared || !existsSync(fragmentDir) ? [] : readdirSync(fragmentDir)
-    .filter(isFragmentFile)
-    .map((name) => ({ name, text: readFileSync(join(fragmentDir, name), 'utf8') }));
+  const { files: fragmentFiles, folders } = readFragmentDir(fragmentDir);
+  if (folders.length) fail(folderProblem(folders));
+  // Read even for a prepared heading, so cutChangelog refuses them instead of leaving them behind
+  const fragments = fragmentFiles.map((name) => ({ name, text: readFileSync(join(fragmentDir, name), 'utf8') }));
 
   // The Codex manifest carries the same version (check-plugin.mjs fails when they differ)
   const codexPath = path('.codex-plugin/plugin.json');
