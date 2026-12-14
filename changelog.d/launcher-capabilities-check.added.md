@@ -1,0 +1,1 @@
+- **The launcher checks the capabilities file on start**: a missing file, invalid JSON or (on macOS and Linux) a file other users can read now shows as a `[soma]` line in the MCP log, never with its path or contents, instead of a cloud authentication error later.
