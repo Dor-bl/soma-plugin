@@ -10,7 +10,7 @@ SOMA uses it for two things only: a quick launch check of an APK, and a screensh
 - Check: `ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- version`. If `android` is missing, or the pack is not installed, say so. Installing it (`android update`, about 277 MB download, 590 MB on disk) changes the tester's machine: give the command and let the tester run it, or run it only after their explicit yes.
 
 ## Launch check
-Running an APK starts a process on the tester's machine: list the APK path and the command, and get their yes first.
+droidsim is not a sandbox. Unlike an emulator, it runs the app's code, native libraries included, directly on the tester's machine with their own account's access to their files (SSH keys, credentials, settings). Before the first run, say that plainly, list the APK path and the command, and get their yes. Suggest an emulator instead for an APK they did not build or do not trust, such as one attached to a ticket.
 
 ```bash
 ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- "<app.apk>" --headless --timeout 15 --instance soma --profile phone
