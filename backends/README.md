@@ -6,6 +6,7 @@ SOMA's skills describe *what* to do on a device. The files here describe *how* e
 |--------|------|-----------|---------|
 | Appium (default) | [appium.md](appium.md) | Android, iOS | Yes, via `.mcp.json` |
 | Google Artemis | [artemis.md](artemis.md) | Android | No, install separately |
+| droidsim (experimental) | [droidsim.md](droidsim.md) | Android, launch checks only | No, Android CLI `apksim` pack |
 
 ## Choosing the engine
 1. Use Appium unless the tester asks for another engine, or the skill says otherwise.
@@ -13,6 +14,7 @@ SOMA's skills describe *what* to do on a device. The files here describe *how* e
 3. If a remote Appium server URL is configured, the tester's devices are behind that server: use Appium. Artemis only reaches devices on the local `adb`, so use it only if the tester explicitly asks for a local device.
 4. Use one engine per run. Never drive the same device with two engines at once.
 5. Name the engine used in every report.
+6. droidsim is not an Appium device: use it only for the launch checks in its file, and never create an Appium session on a device where `getprop ro.droidsim` prints `1`.
 
 ## Cloud sessions
 `adb`, the emulator, `xcrun` and local Appium sessions reach only devices on the machine where Claude runs. In a Claude Code cloud session (Claude Code on the web or the Claude mobile app, without Remote Control) that is a cloud machine, not the tester's computer, so the tester's emulators, simulators and USB devices are out of reach.
