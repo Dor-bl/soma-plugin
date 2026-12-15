@@ -27,7 +27,10 @@ ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- "<app.apk>" --headless --tim
 Use the APK path exactly as the tester gave it, quoted. Add `--fresh` only when the tester wants a clean instance (it clears that instance's app data).
 
 ## Screenshot
-Start the launch command with a longer `--timeout` (for example 120) as a background process, wait a few seconds, then run `ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- screenshot <out.png>` to save the screen. View the saved PNG (the Read tool in Claude Code) and quote its path. `ctl soma dump-views` prints the view tree; quote only what the check needs. Redact as the calling skill says.
+Start the launch command with a longer `--timeout` (for example 120) as a background process, wait a few seconds, then run `ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- screenshot <out.png>` to save the screen. View the saved PNG (the Read tool in Claude Code) and quote its path. `ctl soma dump-views` prints the view tree; quote only what the check needs.
+
+## Sensitive data
+Crash output, logs, view dumps and screenshots can hold secrets and personal data. Before quoting any of it, mask with `[REDACTED]` passwords, OTPs, tokens, API keys, header values, card numbers, emails, phone numbers and device identifiers; quote the shortest excerpt that shows the problem; warn the tester before showing a login, payment, OTP or profile screen; and say that values were redacted.
 
 ## Stopping
 `ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- ctl soma quit`. If a process stays, stop it by its PID, children first (`android` CLI, then `apksim`, then `apksim_engine`). Never `pkill -f` a pattern: it can miss droidsim and hit other processes.
