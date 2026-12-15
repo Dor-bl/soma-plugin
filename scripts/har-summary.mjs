@@ -1,0 +1,223 @@
+// Summarize a HAR file (the network log browsers, Charles, Proxyman and mitmproxy export)
+// for triage-failure, masking secrets before Claude reads any of it (#89).
+//
+// Usage: node scripts/har-summary.mjs <file.har> [--entry N] [--limit N] [--all]
+//   default    one header line and a table of requests: failed ones (status >= 400, or no
+//              response) always, then the latest others up to --limit (default 60).
+//              Images, fonts, stylesheets and scripts are counted, not listed, unless --all.
+//   --entry N  one request in detail (row number from the table): redacted headers and
+//              bodies, each body cut to 2000 characters, binary bodies skipped.
+// Only .har files up to 50 MB are read. Masking covers sensitive header, query, form and
+// JSON key names plus common value patterns (bearer tokens, JWTs, emails, card-like
+// numbers); it is a first pass, not a guarantee.
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { extname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const MAX_BYTES = 50 * 1024 ** 2;
+export const BODY_CHARS = 2000;
+const URL_CHARS = 140;
+const MASK = '[REDACTED]';
+
+// Header, query, form and JSON key names whose values are masked
+const SENSITIVE_KEY = /pass(word|wd)?|pwd|(^|[-_.])key$|secret|token|api[-_]?key|auth|session|cookie|csrf|xsrf|otp|signature|credential|private|cvv|cvc|card[-_]?number|iban|ssn/i;
+
+export const isSensitiveKey = (name) => SENSITIVE_KEY.test(String(name));
+
+// Values that are secrets or personal data whatever key they sit under
+export function maskText(text) {
+  return String(text)
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${MASK}`)
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, MASK)
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, MASK)
+    .replace(/\b\d(?:[ -]?\d){12,18}\b/g, (digits) => (luhn(digits.replace(/\D/g, '')) ? MASK : digits));
+}
+
+// Card numbers pass the Luhn check; most timestamps and ids of the same length do not
+function luhn(digits) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+function maskParams(query) {
+  return query.split('&').map((pair) => {
+    const eq = pair.indexOf('=');
+    if (eq < 0) return pair;
+    let name = pair.slice(0, eq);
+    try { name = decodeURIComponent(name.replace(/\+/g, ' ')); } catch { /* keep raw */ }
+    return isSensitiveKey(name) ? `${pair.slice(0, eq)}=${MASK}` : maskText(pair);
+  }).join('&');
+}
+
+// URL with user info and sensitive query or fragment values masked
+export function maskUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return maskText(raw);
+  }
+  const user = url.username || url.password ? `${MASK}@` : '';
+  const query = url.search ? `?${maskParams(url.search.slice(1))}` : '';
+  const hash = url.hash ? `#${maskParams(url.hash.slice(1))}` : '';
+  return `${url.protocol}//${user}${url.host}${maskText(url.pathname)}${query}${hash}`;
+}
+
+function maskJson(value) {
+  if (Array.isArray(value)) return value.map(maskJson);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => (
+      [key, isSensitiveKey(key) && inner !== null && typeof inner !== 'object' ? MASK : maskJson(inner)]
+    )));
+  }
+  return typeof value === 'string' ? maskText(value) : value;
+}
+
+// A request or response body, masked and cut to `limit` characters
+export function maskBody(text, mimeType = '', limit = BODY_CHARS) {
+  if (!text) return '';
+  let masked;
+  const trimmed = text.trim();
+  if (/json/i.test(mimeType) || /^[[{]/.test(trimmed)) {
+    try {
+      masked = JSON.stringify(maskJson(JSON.parse(trimmed)));
+    } catch { /* not JSON after all */ }
+  }
+  if (masked === undefined) {
+    masked = /x-www-form-urlencoded/i.test(mimeType) ? maskParams(trimmed) : maskText(trimmed);
+  }
+  return masked.length > limit ? `${masked.slice(0, limit)}… [cut, ${masked.length} characters]` : masked;
+}
+
+export const maskHeader = ({ name, value }) => `${name}: ${isSensitiveKey(name) ? MASK : maskText(value)}`;
+
+const STATIC = /^(image|font)\/|css|javascript/i;
+const mimeOf = (entry) => entry.response?.content?.mimeType ?? '';
+export const isFailed = (entry) => !entry.response || !(entry.response.status > 0) || entry.response.status >= 400 || Boolean(entry.response._error);
+export const isStatic = (entry) => !isFailed(entry) && STATIC.test(mimeOf(entry));
+
+export function parseHar(text) {
+  let har;
+  try {
+    har = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`not valid JSON (${err.message})`);
+  }
+  const entries = har?.log?.entries;
+  if (!Array.isArray(entries)) throw new Error('no log.entries list: not a HAR file');
+  return entries;
+}
+
+// Row indexes to show: every failure, then the latest others, in log order
+export function selectRows(entries, { limit = 60, all = false } = {}) {
+  const listed = entries.map((entry, i) => i).filter((i) => all || !isStatic(entries[i]));
+  const failed = listed.filter((i) => isFailed(entries[i])).slice(0, limit);
+  const room = Math.max(0, limit - failed.length);
+  const others = room ? listed.filter((i) => !isFailed(entries[i])).slice(-room) : [];
+  return [...failed, ...others].sort((a, b) => a - b);
+}
+
+const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const ms = (value) => (typeof value === 'number' && value >= 0 ? `${Math.round(value)}` : '-');
+const statusOf = (entry) => (entry.response?.status > 0 ? String(entry.response.status) : 'none');
+
+export function summary(entries, options = {}) {
+  const rows = selectRows(entries, options);
+  const failed = entries.filter(isFailed).length;
+  const staticCount = options.all ? 0 : entries.filter(isStatic).length;
+  const start = Date.parse(entries[0]?.startedDateTime);
+  const lines = [`${entries.length} requests, ${failed} failed (status 400 or more, or no response).`];
+  if (!Number.isNaN(start)) lines[0] += ` First at ${entries[0].startedDateTime}.`;
+  if (staticCount) lines.push(`${staticCount} image, font, style and script requests not listed (--all lists them).`);
+  const hidden = entries.length - staticCount - rows.length;
+  if (hidden > 0) lines.push(`${hidden} older successful requests not listed (--limit raises the cap).`);
+  lines.push('', '| # | +s | Method | Status | ms | Type | URL |', '| --- | --- | --- | --- | --- | --- | --- |');
+  for (const i of rows) {
+    const entry = entries[i];
+    const offset = Date.parse(entry.startedDateTime) - start;
+    const type = mimeOf(entry).split(';')[0] || '-';
+    const status = statusOf(entry) + (isFailed(entry) ? ' ✗' : '');
+    const url = cut(maskUrl(entry.request?.url ?? ''), URL_CHARS).replace(/\|/g, '%7C');
+    lines.push(`| ${i + 1} | ${Number.isNaN(offset) ? '-' : (offset / 1000).toFixed(1)} | ${entry.request?.method ?? '-'} | ${status} | ${ms(entry.time)} | ${type} | ${url} |`);
+  }
+  if (!rows.length) lines.push('| - | - | - | - | - | - | (no requests) |');
+  return lines.join('\n');
+}
+
+function bodySection(title, text, mimeType, encoding) {
+  if (!text) return [`${title}: (none)`];
+  if (encoding === 'base64' && !/text|json|xml|x-www-form-urlencoded/i.test(mimeType)) {
+    return [`${title}: binary ${mimeType || 'content'}, not shown`];
+  }
+  let body = text;
+  if (encoding === 'base64') body = Buffer.from(text, 'base64').toString('utf8');
+  return [`${title} (${mimeType || 'unknown type'}):`, maskBody(body, mimeType)];
+}
+
+export function detail(entries, number) {
+  const entry = entries[number - 1];
+  if (!entry) throw new Error(`no request #${number}; the log has ${entries.length}`);
+  const { request = {}, response } = entry;
+  const lines = [
+    `#${number} ${request.method ?? '-'} ${maskUrl(request.url ?? '')}`,
+    `Status: ${statusOf(entry)}${response?.statusText ? ` ${response.statusText}` : ''}${response?._error ? ` (error: ${maskText(response._error)})` : ''}`,
+    `Started: ${entry.startedDateTime ?? '-'}, took ${ms(entry.time)} ms`,
+    'Request headers:',
+    ...(request.headers ?? []).map((h) => `  ${maskHeader(h)}`),
+    ...bodySection('Request body', request.postData?.text, request.postData?.mimeType ?? ''),
+    'Response headers:',
+    ...(response?.headers ?? []).map((h) => `  ${maskHeader(h)}`),
+    ...bodySection('Response body', response?.content?.text, mimeOf(entry), response?.content?.encoding),
+  ];
+  return lines.join('\n');
+}
+
+// Reads only a .har file of at most MAX_BYTES
+export function readHar(path) {
+  if (extname(path).toLowerCase() !== '.har') throw new Error('only .har files are read');
+  const { size } = statSync(path);
+  if (size > MAX_BYTES) throw new Error(`file is ${(size / 1024 ** 2).toFixed(0)} MB; the limit is ${MAX_BYTES / 1024 ** 2} MB`);
+  return parseHar(readFileSync(path, 'utf8'));
+}
+
+export function parseArgs(argv) {
+  const options = { all: false, limit: 60 };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--all') options.all = true;
+    else if (arg === '--entry' || arg === '--limit') {
+      const value = Number(argv[++i]);
+      if (!Number.isInteger(value) || value < 1) throw new Error(`${arg} needs a whole number of 1 or more`);
+      options[arg.slice(2)] = value;
+    } else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`);
+    else if (options.file) throw new Error('give one HAR file');
+    else options.file = arg;
+  }
+  if (!options.file) throw new Error('usage: node scripts/har-summary.mjs <file.har> [--entry N] [--limit N] [--all]');
+  return options;
+}
+
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  try {
+    const options = parseArgs(process.argv.slice(2));
+    const entries = readHar(options.file);
+    console.log(options.entry ? detail(entries, options.entry) : summary(entries, options));
+  } catch (err) {
+    console.log(`ERROR: ${err.code === 'ENOENT' ? 'file not found' : err.message}`);
+    process.exit(1);
+  }
+}
