@@ -174,8 +174,11 @@ export function summary(entries, options = {}) {
 function bodySection(title, text, mimeType, encoding, params) {
   if (!text && Array.isArray(params) && params.length) {
     // Form fields given as postData.params instead of text, masked like a form body
+    // and cut to BODY_CHARS in all
     const field = (p) => maskParams(`${encodeURIComponent(p.name ?? '')}=${encodeURIComponent(p.value ?? '')}`);
-    return [`${title} (${mimeType || 'form'} fields):`, ...params.map((p) => `  ${field(p)}${p.fileName ? ' (file)' : ''}`)];
+    const fields = params.map((p) => `  ${field(p)}${p.fileName ? ' (file)' : ''}`).join('\n');
+    const shown = fields.length > BODY_CHARS ? `${fields.slice(0, BODY_CHARS)}… [cut, ${fields.length} characters]` : fields;
+    return [`${title} (${mimeType || 'form'} fields):`, shown];
   }
   if (!text) return [`${title}: (none)`];
   if (encoding === 'base64' && !/text|json|xml|x-www-form-urlencoded/i.test(mimeType)) {

@@ -134,6 +134,8 @@ assert.throws(() => detail(entries, 7), /no request #7; the log has 6/);
 const form = detail([{ request: { method: 'POST', url: 'https://x.test/login', postData: { mimeType: 'application/x-www-form-urlencoded', params: [{ name: 'user', value: 'qa' }, { name: 'password', value: 'hunter2' }, { name: 'contact', value: 'qa@example.com' }] } }, response: { status: 200 } }], 1);
 assert.ok(form.includes('Request body (application/x-www-form-urlencoded fields):\n  user=qa\n  password=[REDACTED]\n  contact=[REDACTED]'), form);
 assert.ok(!form.includes('hunter2') && !form.includes('qa%40example.com'));
+const bigForm = detail([{ request: { method: 'POST', url: 'https://x.test/', postData: { params: [{ name: 'note', value: 'x'.repeat(5000) }] } }, response: { status: 200 } }], 1);
+assert.ok(bigForm.length < 2300 && /… \[cut, \d+ characters\]\n/.test(bigForm), 'form fields are cut like text bodies');
 
 // Arguments
 assert.deepEqual(parseArgs(['run.har']), { all: false, limit: 60, file: 'run.har' });
