@@ -1,20 +1,28 @@
 // Tests the launcher's capabilities file check (capabilities-file.mjs): missing, unreadable,
 // invalid and over-shared files are reported, and no message carries the path or contents.
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { capabilitiesFileProblems } from './capabilities-file.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'soma-caps-'));
 const secret = 'sk_live_SECRET123';
+// Permission bits are injected through `stat` instead of set with chmod: on Windows chmod
+// cannot make a file owner-only, so real modes would fail the POSIX cases there.
+const modes = new Map();
 const file = (name, text, mode = 0o600) => {
   const path = join(dir, name);
   writeFileSync(path, text);
-  chmodSync(path, mode);
+  modes.set(path, mode);
   return path;
 };
-const posix = (path) => capabilitiesFileProblems(path, { platform: 'linux' });
+const stat = (path) => {
+  const info = statSync(path);
+  if (!modes.has(path)) return info;
+  return { isFile: () => info.isFile(), mode: (info.mode & ~0o777) | modes.get(path) };
+};
+const posix = (path) => capabilitiesFileProblems(path, { platform: 'linux', stat });
 const leaks = (problems, path) => problems.some((p) => p.includes(path) || p.includes(secret) || p.includes(dir));
 
 try {
@@ -50,7 +58,7 @@ try {
   const denied = Object.assign(new Error(`EACCES: permission denied, stat '${good}'`), { code: 'EACCES' });
   const noStat = capabilitiesFileProblems(good, { platform: 'linux', stat: () => { throw denied; } });
   assert.deepEqual(noStat, ['capabilities file cannot be checked; appium-mcp may not be able to read it']);
-  const noRead = capabilitiesFileProblems(good, { platform: 'linux', read: () => { throw denied; } });
+  const noRead = capabilitiesFileProblems(good, { platform: 'linux', stat, read: () => { throw denied; } });
   assert.deepEqual(noRead, ['capabilities file cannot be read; appium-mcp will start without it']);
 
   // No message names the file or quotes what is in it
