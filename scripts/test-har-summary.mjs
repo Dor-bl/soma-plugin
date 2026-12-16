@@ -34,15 +34,33 @@ assert.equal(
 );
 assert.equal(maskUrl('https://api.example.com/users/tester@example.com'), 'https://api.example.com/users/[REDACTED]');
 assert.equal(maskUrl('not a url token=1'), 'not a url token=1');
+// Percent-encoded values are checked decoded; OAuth codes and nonces in URLs are masked
+assert.equal(
+  maskUrl('https://api.example.com/users/alice%40example.com?email=alice%40example.com&q=ok%20go&code=AUTH123&nonce=n1'),
+  'https://api.example.com/users/[REDACTED]?email=[REDACTED]&q=ok%20go&code=[REDACTED]&nonce=[REDACTED]',
+);
 
 // Headers
 assert.equal(maskHeader({ name: 'Authorization', value: 'Bearer abc' }), 'Authorization: [REDACTED]');
 assert.equal(maskHeader({ name: 'Content-Type', value: 'application/json' }), 'Content-Type: application/json');
+// URL-valued headers get URL masking (OAuth redirects carry tokens in the query)
+assert.equal(maskHeader({ name: 'Location', value: 'https://app.example/cb?access_token=opaque9xyz&state=ok' }), 'Location: https://app.example/cb?access_token=[REDACTED]&state=ok');
+assert.equal(maskHeader({ name: 'Referer', value: 'https://app.example/cb#id_token=opaque9xyz' }), 'Referer: https://app.example/cb#id_token=[REDACTED]');
+
+// The value patterns cannot backtrack for long on a hostile body (was 19 s for 200k characters)
+const started = Date.now();
+for (const hostile of ['a'.repeat(400000) + '@', 'eyJ'.repeat(200000), `a@${'b'.repeat(400000)}`, `${'a.'.repeat(200000)}@x`]) maskText(hostile);
+assert.ok(Date.now() - started < 5000, `value patterns took ${Date.now() - started} ms`);
 
 // Bodies: JSON keys at any depth, form fields, then value patterns, then the length cap
 assert.equal(
   maskBody('{"user":{"email":"a@b.co","password":"hunter2"},"tokens":[1],"error":"INVALID_OTP","refresh_token":null}', 'application/json'),
-  '{"user":{"email":"[REDACTED]","password":"[REDACTED]"},"tokens":[1],"error":"INVALID_OTP","refresh_token":null}',
+  '{"user":{"email":"[REDACTED]","password":"[REDACTED]"},"tokens":["[REDACTED]"],"error":"INVALID_OTP","refresh_token":null}',
+);
+// Everything under a sensitive key is masked, including nested objects and arrays
+assert.equal(
+  maskBody('{"token":{"value":"sk-live-9f3a"},"password":["hunter2"],"session":{"id":"sid-abc123"},"error":{"code":"E1"}}', 'application/json'),
+  '{"token":{"value":"[REDACTED]"},"password":["[REDACTED]"],"session":{"id":"[REDACTED]"},"error":{"code":"E1"}}',
 );
 assert.equal(maskBody('username=qa&password=hunter2', 'application/x-www-form-urlencoded'), 'username=qa&password=[REDACTED]');
 assert.equal(maskBody('{broken json, token eyJa.eyJb.c', 'application/json'), '{broken json, token [REDACTED]');
@@ -52,6 +70,8 @@ assert.equal(maskBody('', 'text/plain'), '');
 
 // HAR structure
 assert.throws(() => parseHar('not json'), /not valid JSON/);
+// The parser's message is dropped: newer ones quote the text around the error
+assert.throws(() => parseHar('{"token":"sk_live_SECRETXYZ",'), (err) => err.message === 'not valid JSON');
 assert.throws(() => parseHar('{"log":{}}'), /not a HAR file/);
 
 const at = (s) => new Date(Date.UTC(2026, 11, 15, 6, 0, s)).toISOString();
@@ -85,7 +105,10 @@ assert.deepEqual(entries.map(isFailed), [false, false, true, true, true, false])
 // Static assets are hidden unless they failed; failures are always kept
 assert.deepEqual(selectRows(entries), [0, 2, 3, 4]);
 assert.deepEqual(selectRows(entries, { all: true }), [0, 1, 2, 3, 4, 5]);
-assert.deepEqual(selectRows(entries, { limit: 1 }), [2], 'a full cap holds failures first');
+assert.deepEqual(selectRows(entries, { limit: 1 }), [2, 3, 4], 'failures are never capped');
+const outage = Array.from({ length: 61 }, (_, i) => ({ request: { url: `https://x.test/${i}` }, response: { status: 500 } }));
+assert.equal(selectRows(outage).length, 61, 'all 61 failures listed with the default limit of 60');
+assert.doesNotMatch(summary(outage), /older successful requests not listed/);
 assert.deepEqual(selectRows(entries, { limit: 4, all: true }), [2, 3, 4, 5], 'the latest successes fill the rest');
 
 const table = summary(entries);
@@ -107,6 +130,10 @@ for (const secret of ['hunter2', 's3cr3t', 'qa@example.com', 'sid=abc', JWT]) as
 assert.match(detail(entries, 5), /Status: none \(error: net::ERR_CONNECTION_RESET\)/);
 assert.match(detail(entries, 6), /Response body: binary image\/jpeg, not shown/);
 assert.throws(() => detail(entries, 7), /no request #7; the log has 6/);
+// Form fields given as postData.params (no text) are shown, masked
+const form = detail([{ request: { method: 'POST', url: 'https://x.test/login', postData: { mimeType: 'application/x-www-form-urlencoded', params: [{ name: 'user', value: 'qa' }, { name: 'password', value: 'hunter2' }, { name: 'contact', value: 'qa@example.com' }] } }, response: { status: 200 } }], 1);
+assert.ok(form.includes('Request body (application/x-www-form-urlencoded fields):\n  user=qa\n  password=[REDACTED]\n  contact=[REDACTED]'), form);
+assert.ok(!form.includes('hunter2') && !form.includes('qa%40example.com'));
 
 // Arguments
 assert.deepEqual(parseArgs(['run.har']), { all: false, limit: 60, file: 'run.har' });

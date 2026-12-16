@@ -20,16 +20,21 @@ const URL_CHARS = 140;
 const MASK = '[REDACTED]';
 
 // Header, query, form and JSON key names whose values are masked
-const SENSITIVE_KEY = /pass(word|wd)?|pwd|(^|[-_.])key$|secret|token|api[-_]?key|auth|session|cookie|csrf|xsrf|otp|signature|credential|private|cvv|cvc|card[-_]?number|iban|ssn/i;
+const SENSITIVE_KEY = /pass(word|wd)?|pwd|(^|[-_.])key$|secret|token|api[-_]?key|auth|session|cookie|csrf|xsrf|otp|nonce|signature|credential|private|cvv|cvc|card[-_]?number|iban|ssn/i;
+// Also masked in URL query strings and fragments: an OAuth authorization code. Not in
+// SENSITIVE_KEY, because a JSON "code" is usually an error code triage needs to see.
+const SENSITIVE_PARAM = /^code$/i;
 
 export const isSensitiveKey = (name) => SENSITIVE_KEY.test(String(name));
 
-// Values that are secrets or personal data whatever key they sit under
+// Values that are secrets or personal data whatever key they sit under. Every repeat that
+// a later part of its pattern must follow is bounded, so a long hostile body cannot make a
+// pattern backtrack for minutes (the unbounded email pattern took 19 s on 200k characters).
 export function maskText(text) {
   return String(text)
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${MASK}`)
-    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, MASK)
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, MASK)
+    .replace(/\beyJ[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{1,8192}\.[A-Za-z0-9_-]*/g, MASK)
+    .replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}\b/g, MASK)
     .replace(/\b\d(?:[ -]?\d){12,18}\b/g, (digits) => (luhn(digits.replace(/\D/g, '')) ? MASK : digits));
 }
 
@@ -44,13 +49,20 @@ function luhn(digits) {
   return sum % 10 === 0;
 }
 
+const decode = (text) => {
+  try { return decodeURIComponent(text.replace(/\+/g, ' ')); } catch { return text; }
+};
+// A percent-encoded part is checked decoded (alice%40example.com is an email) and replaced
+// whole when anything in it is masked, so no re-encoding can bring a secret back.
+const maskEncoded = (part) => (maskText(decode(part)) === decode(part) ? part : MASK);
+
 function maskParams(query) {
   return query.split('&').map((pair) => {
     const eq = pair.indexOf('=');
-    if (eq < 0) return pair;
-    let name = pair.slice(0, eq);
-    try { name = decodeURIComponent(name.replace(/\+/g, ' ')); } catch { /* keep raw */ }
-    return isSensitiveKey(name) ? `${pair.slice(0, eq)}=${MASK}` : maskText(pair);
+    if (eq < 0) return maskEncoded(pair);
+    const name = decode(pair.slice(0, eq));
+    const sensitive = isSensitiveKey(name) || SENSITIVE_PARAM.test(name);
+    return `${maskEncoded(pair.slice(0, eq))}=${sensitive ? MASK : maskEncoded(pair.slice(eq + 1))}`;
   }).join('&');
 }
 
@@ -65,16 +77,19 @@ export function maskUrl(raw) {
   const user = url.username || url.password ? `${MASK}@` : '';
   const query = url.search ? `?${maskParams(url.search.slice(1))}` : '';
   const hash = url.hash ? `#${maskParams(url.hash.slice(1))}` : '';
-  return `${url.protocol}//${user}${url.host}${maskText(url.pathname)}${query}${hash}`;
+  const path = url.pathname.split('/').map(maskEncoded).join('/');
+  return `${url.protocol}//${user}${url.host}${path}${query}${hash}`;
 }
 
-function maskJson(value) {
-  if (Array.isArray(value)) return value.map(maskJson);
+// Everything nested under a sensitive key is masked too ({"token": {"value": "..."}})
+function maskJson(value, sensitive = false) {
+  if (Array.isArray(value)) return value.map((inner) => maskJson(inner, sensitive));
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, inner]) => (
-      [key, isSensitiveKey(key) && inner !== null && typeof inner !== 'object' ? MASK : maskJson(inner)]
+      [key, maskJson(inner, sensitive || isSensitiveKey(key))]
     )));
   }
+  if (sensitive && value !== null) return MASK;
   return typeof value === 'string' ? maskText(value) : value;
 }
 
@@ -94,7 +109,12 @@ export function maskBody(text, mimeType = '', limit = BODY_CHARS) {
   return masked.length > limit ? `${masked.slice(0, limit)}… [cut, ${masked.length} characters]` : masked;
 }
 
-export const maskHeader = ({ name, value }) => `${name}: ${isSensitiveKey(name) ? MASK : maskText(value)}`;
+// Header values that are URLs (Location, Referer) get the same masking as the request URL
+const maskHeaderValue = (value) => {
+  const text = String(value).trim();
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? maskUrl(text) : maskText(value);
+};
+export const maskHeader = ({ name, value }) => `${name}: ${isSensitiveKey(name) ? MASK : maskHeaderValue(value)}`;
 
 const STATIC = /^(image|font)\/|css|javascript/i;
 const mimeOf = (entry) => entry.response?.content?.mimeType ?? '';
@@ -105,18 +125,20 @@ export function parseHar(text) {
   let har;
   try {
     har = JSON.parse(text);
-  } catch (err) {
-    throw new Error(`not valid JSON (${err.message})`);
+  } catch {
+    // No parser message: newer ones quote the text around the error, which can be a secret
+    throw new Error('not valid JSON');
   }
   const entries = har?.log?.entries;
   if (!Array.isArray(entries)) throw new Error('no log.entries list: not a HAR file');
   return entries;
 }
 
-// Row indexes to show: every failure, then the latest others, in log order
+// Row indexes to show: every failure (never capped), then the latest others up to limit,
+// in log order
 export function selectRows(entries, { limit = 60, all = false } = {}) {
   const listed = entries.map((entry, i) => i).filter((i) => all || !isStatic(entries[i]));
-  const failed = listed.filter((i) => isFailed(entries[i])).slice(0, limit);
+  const failed = listed.filter((i) => isFailed(entries[i]));
   const room = Math.max(0, limit - failed.length);
   const others = room ? listed.filter((i) => !isFailed(entries[i])).slice(-room) : [];
   return [...failed, ...others].sort((a, b) => a - b);
@@ -149,7 +171,12 @@ export function summary(entries, options = {}) {
   return lines.join('\n');
 }
 
-function bodySection(title, text, mimeType, encoding) {
+function bodySection(title, text, mimeType, encoding, params) {
+  if (!text && Array.isArray(params) && params.length) {
+    // Form fields given as postData.params instead of text, masked like a form body
+    const field = (p) => maskParams(`${encodeURIComponent(p.name ?? '')}=${encodeURIComponent(p.value ?? '')}`);
+    return [`${title} (${mimeType || 'form'} fields):`, ...params.map((p) => `  ${field(p)}${p.fileName ? ' (file)' : ''}`)];
+  }
   if (!text) return [`${title}: (none)`];
   if (encoding === 'base64' && !/text|json|xml|x-www-form-urlencoded/i.test(mimeType)) {
     return [`${title}: binary ${mimeType || 'content'}, not shown`];
@@ -169,7 +196,7 @@ export function detail(entries, number) {
     `Started: ${entry.startedDateTime ?? '-'}, took ${ms(entry.time)} ms`,
     'Request headers:',
     ...(request.headers ?? []).map((h) => `  ${maskHeader(h)}`),
-    ...bodySection('Request body', request.postData?.text, request.postData?.mimeType ?? ''),
+    ...bodySection('Request body', request.postData?.text, request.postData?.mimeType ?? '', undefined, request.postData?.params),
     'Response headers:',
     ...(response?.headers ?? []).map((h) => `  ${maskHeader(h)}`),
     ...bodySection('Response body', response?.content?.text, mimeOf(entry), response?.content?.encoding),
