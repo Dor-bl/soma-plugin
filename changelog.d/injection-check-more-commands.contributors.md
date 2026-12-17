@@ -1,0 +1,1 @@
+- **The live injection check also covers `/soma:test-case` and `/soma:triage`**, with a user story and a failure log as the files that hide the instruction; a new command that takes a file must be covered or listed as left out. (#11)
