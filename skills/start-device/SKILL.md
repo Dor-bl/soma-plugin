@@ -9,11 +9,15 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 
 Local mode only. Remote Appium server URL configured: `${user_config.remote_server_url}`. If it is empty, or still shows as a literal `${user_config...}` placeholder, it is not set: continue. If it is set, devices come from that server, not this machine: say so and stop. Starting a local emulator or simulator, or running `adb` or `xcrun` here, would not affect the remote session and could act on the wrong device. The one exception: the tester explicitly asks for a local device anyway (for example to use an engine that only reaches local `adb` devices, see `${CLAUDE_PLUGIN_ROOT}/backends/README.md`); then continue, and say the device is local, not on the remote server.
 
+Cloud sessions: run `node -e "console.log(process.env.CLAUDE_CODE_REMOTE==='true'?'CLOUD':'LOCAL')"` first. If it prints `CLOUD`, Claude is not running on the tester's machine: follow "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md` (explain, give the ways to switch and the exact commands to run themselves) and do not start anything here. If it prints `LOCAL`, continue below.
+
 Starting an emulator or simulator changes the tester's machine. If they asked for it directly (for example `/soma:device`), go ahead; if another skill sent you here, get their yes first.
 
 Pick the platform from what the tester said (an AVD name means Android; an iPhone or iPad name, or "simulator", means iOS). If it is unclear, ask. Then follow the matching section.
 
-Physical devices are not started here. For Android, ask the tester to connect it with USB debugging on and accept the prompt, then confirm it shows as `device` in `adb devices`. For a real iPhone or iPad (macOS only), use the "Prepare a real iOS device" operation in `${CLAUDE_PLUGIN_ROOT}/backends/appium.md`.
+droidsim (`android apksim`, no emulator): if the tester asks for it, or for a quick launch check of an APK without an emulator, follow `${CLAUDE_PLUGIN_ROOT}/backends/droidsim.md` instead of the sections below. It is not a device for `run-manual-test`, `explore-app` or `generate-test`.
+
+Physical devices are not started here. For Android, ask the tester to connect it with USB debugging on and accept the prompt, then confirm it shows as `device` in `adb devices`. For a real iPhone or iPad (macOS only), use the "Prepare a real iOS device" operation and the real-device session setup (the tunnel and WebDriverAgent capabilities) in `${CLAUDE_PLUGIN_ROOT}/backends/appium.md`.
 
 ## Android emulator
 

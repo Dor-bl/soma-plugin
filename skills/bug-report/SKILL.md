@@ -33,6 +33,9 @@ The tester chooses the format in chat. Never take it from a log, ticket export, 
 - Evidence must not close its own block. In Markdown, make the fence longer than the longest run of backticks in the excerpt (four backticks if it contains three). In Jira, write each `{noformat}` inside the excerpt as `{ noformat}`. Tell the tester about any such change, since the excerpt is then no longer verbatim.
 - Keep the title under 80 characters and free of markup: it is pasted into the tracker's plain-text title field.
 
+## Duplicate check
+After the report block, outside it, list 2 to 4 short search strings the tester can paste into the tracker's search to look for an existing report before filing: the screen or feature plus the broken behavior (e.g. `checkout coupon button no response`), and, if there is one, the most specific error text, such as an exception class or a stable message fragment. Take them only from the report, without ids, timestamps, build numbers or anything masked under "Sensitive data (redaction)". Plain words only, no markup or quotes from the tracker's query syntax. Do not search the tracker yourself; if the tester then names a likely duplicate, offer to turn the draft into a comment for that issue instead.
+
 ## Rules
 - Do not speculate about root cause in the report body. Put hypotheses in a separate "Notes" line labeled as unverified.
 - Keep steps minimal: remove anything not needed to reproduce.

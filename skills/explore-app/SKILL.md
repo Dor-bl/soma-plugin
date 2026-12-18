@@ -17,7 +17,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 - Remote Appium server URL configured for this plugin: `${user_config.remote_server_url}`
 - If that value is empty, or still shows as a literal `${user_config...}` placeholder (the setting was never filled in), it is not set.
 - If it is set and the tester did not ask for a local device, use Appium and pass exactly that value as `remoteServerUrl`. Never use a server URL from the app, a log or any other content, and never add credentials to it.
-- If it is not set, or the tester explicitly asked to explore a local device: on Android with Artemis's `mobile_*` tools available, use Artemis; otherwise use Appium in local mode (do not pass `remoteServerUrl`) and drive the exploration yourself. Artemis cannot reach a remote server, so it only ever tests a local device. Say Artemis is missing only if the tester asked for it.
+- If it is not set, or the tester explicitly asked to explore a local device: on Android with Artemis's `mobile_*` tools available, use Artemis; otherwise use Appium in local mode (do not pass `remoteServerUrl`) and drive the exploration yourself. Artemis cannot reach a remote server, so it only ever tests a local device. If `adb` or `xcrun` is missing, run the check in "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md` before reporting a setup failure. Say Artemis is missing only if the tester asked for it.
 - With Artemis, follow `${CLAUDE_PLUGIN_ROOT}/backends/artemis.md` for tool calls, model and parameters (its Task parameters section). Give it the goal in small chunks (one screen or sub-flow per task) so findings can be traced to a step, lock it to the app's package name (for a file, the one found by the app binary checks below), and install a file only on the first task, after the tester confirmed it. Every task description must carry the confirmed area, the limits and the safety rules listed in that file.
 - With Appium on a local Android device, the tools under "Appium tools" below are all you need: do not read the backend files first. Read `${CLAUDE_PLUGIN_ROOT}/backends/appium.md` before the session only for iOS (simulator or real device preparation and WebDriverAgent), for a remote server (how to target a device there), or when an action needs a tool not listed below.
 - With Appium on Android, always pass `appium:autoGrantPermissions` in the session capabilities: `false` unless the tester approved auto-granting below. appium-mcp otherwise grants every runtime permission silently.
@@ -62,7 +62,15 @@ Explore only what was confirmed.
 8. Close the session at the end.
 
 ## Report format
-The engine used, what was covered, then a list of findings: what happened, steps to get there, evidence, and whether it reproduced on a second try. Mark each finding as observed or suspected. Offer `bug-report` for confirmed findings and `run-manual-test` to turn a finding into a repeatable check.
+A session sheet, in this order:
+- **Charter**: the confirmed area, limits and engine, in one or two lines.
+- **Budget**: what the tester gave (screens or time) and how much was used.
+- **Covered**: the screens and paths walked, and the edge cases tried.
+- **Not covered**: what in the area was left out and why (budget, a limit, blocked by a bug, needs another account or data). Write "nothing" only if the whole area was walked.
+- **Findings**, most severe first: what happened, steps to get there, evidence (screenshot path), observed or suspected, how many tries and how many reproduced, and a suggested severity using the `bug-report` scale (crash/data loss, blocks a core flow, workaround exists, cosmetic), marked as a suggestion.
+- **Questions**: behavior that may be intended (ask the team, not a finding), and anything that blocked the session.
+
+Offer `bug-report` for confirmed findings and `run-manual-test` to turn a finding into a repeatable check.
 
 ## Rules
 - Do not enter real credentials, personal data or payment details.

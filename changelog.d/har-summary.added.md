@@ -1,0 +1,1 @@
+- **`triage-failure` can use a network log**: share a `.har` file exported from a proxy or dev tools and it lists the failed and recent requests, or one in detail, with tokens, cookies, passwords and emails masked by a script before Claude sees them. (#89)
