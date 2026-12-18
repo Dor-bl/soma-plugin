@@ -64,6 +64,8 @@ jobs:
         run: node scripts/test-release.mjs
       - name: Node.js range tests
         run: node scripts/test-node-range.mjs
+      - name: HAR summary tests
+        run: node scripts/test-har-summary.mjs
 
   docs:
     name: Markdown lint and links
