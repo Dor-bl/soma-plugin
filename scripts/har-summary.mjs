@@ -2,9 +2,13 @@
 // for triage-failure, masking secrets before Claude reads any of it (#89).
 //
 // Usage: node scripts/har-summary.mjs <file.har> [--entry N] [--limit N] [--all]
+//                                    [--around TIME [--window S]]
 //   default    one header line and a table of requests: failed ones (status >= 400, or no
 //              response) always, then the latest others up to --limit (default 60).
 //              Images, fonts, stylesheets and scripts are counted, not listed, unless --all.
+//   --around T only requests that started within --window seconds (default 30) of T:
+//              an ISO time with a zone (2026-12-15T14:32:05Z, ...+01:00) or +S, seconds
+//              after the first request (the table's +s column).
 //   --entry N  one request in detail (row number from the table): redacted headers and
 //              bodies, each body cut to 2000 characters, binary bodies skipped.
 // Only .har files up to 50 MB are read. Masking covers sensitive header, query, form and
@@ -16,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 export const MAX_BYTES = 50 * 1024 ** 2;
 export const BODY_CHARS = 2000;
+export const WINDOW_S = 30;
 const URL_CHARS = 140;
 const MASK = '[REDACTED]';
 
@@ -134,10 +139,33 @@ export function parseHar(text) {
   return entries;
 }
 
+// --around as milliseconds since the epoch. A time without a zone is refused: the HAR is
+// in UTC or carries its own offset, and guessing the tester's zone would pick the wrong
+// requests without any sign of it.
+export function resolveAround(entries, around) {
+  const text = String(around).trim();
+  if (/^\+\d+(\.\d+)?$/.test(text)) {
+    const start = Date.parse(entries[0]?.startedDateTime);
+    if (Number.isNaN(start)) throw new Error('--around +S needs a start time on the first request; give an ISO time instead');
+    return start + Number(text.slice(1)) * 1000;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(text) || Number.isNaN(Date.parse(text))) {
+    throw new Error('--around needs an ISO time with a zone (2026-12-15T14:32:05Z or ...+01:00) or +S seconds after the first request');
+  }
+  return Date.parse(text);
+}
+
+// Whether a request started within window seconds of around (ms); undated ones never do
+export function inWindow(entry, around, window = WINDOW_S) {
+  const t = Date.parse(entry.startedDateTime);
+  return !Number.isNaN(t) && Math.abs(t - around) <= window * 1000;
+}
+
 // Row indexes to show: every failure (never capped), then the latest others up to limit,
-// in log order
-export function selectRows(entries, { limit = 60, all = false } = {}) {
-  const listed = entries.map((entry, i) => i).filter((i) => all || !isStatic(entries[i]));
+// in log order. With around (ms), only requests in its window are candidates.
+export function selectRows(entries, { limit = 60, all = false, around, window = WINDOW_S } = {}) {
+  const listed = entries.map((entry, i) => i).filter((i) => (all || !isStatic(entries[i]))
+    && (around === undefined || inWindow(entries[i], around, window)));
   const failed = listed.filter((i) => isFailed(entries[i]));
   const room = Math.max(0, limit - failed.length);
   const others = room ? listed.filter((i) => !isFailed(entries[i])).slice(-room) : [];
@@ -148,15 +176,26 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` :
 const ms = (value) => (typeof value === 'number' && value >= 0 ? `${Math.round(value)}` : '-');
 const statusOf = (entry) => (entry.response?.status > 0 ? String(entry.response.status) : 'none');
 
-export function summary(entries, options = {}) {
+export function summary(entries, rawOptions = {}) {
+  const options = { ...rawOptions };
+  if (options.around !== undefined && typeof options.around !== 'number') options.around = resolveAround(entries, options.around);
+  const { around, window = WINDOW_S } = options;
   const rows = selectRows(entries, options);
   const failed = entries.filter(isFailed).length;
-  const staticCount = options.all ? 0 : entries.filter(isStatic).length;
+  const inside = around === undefined ? entries : entries.filter((entry) => inWindow(entry, around, window));
+  const staticCount = options.all ? 0 : inside.filter(isStatic).length;
   const start = Date.parse(entries[0]?.startedDateTime);
   const lines = [`${entries.length} requests, ${failed} failed (status 400 or more, or no response).`];
   if (!Number.isNaN(start)) lines[0] += ` First at ${entries[0].startedDateTime}.`;
+  if (around !== undefined) {
+    const offset = Number.isNaN(start) ? '' : `, +${((around - start) / 1000).toFixed(1)} s`;
+    lines.push(`Window: ${window} s either side of ${new Date(around).toISOString()}${offset}; ${inside.length} requests in it.`);
+    const outside = entries.length - inside.length;
+    const outsideFailed = failed - inside.filter(isFailed).length;
+    if (outside) lines.push(`${outside} requests outside the window not listed, ${outsideFailed} of them failed (drop --around to see them).`);
+  }
   if (staticCount) lines.push(`${staticCount} image, font, style and script requests not listed (--all lists them).`);
-  const hidden = entries.length - staticCount - rows.length;
+  const hidden = inside.length - staticCount - rows.length;
   if (hidden > 0) lines.push(`${hidden} older successful requests not listed (--limit raises the cap).`);
   lines.push('', '| # | +s | Method | Status | ms | Type | URL |', '| --- | --- | --- | --- | --- | --- | --- |');
   for (const i of rows) {
@@ -220,7 +259,14 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--all') options.all = true;
-    else if (arg === '--entry' || arg === '--limit') {
+    else if (arg === '--around') {
+      if (i + 1 >= argv.length) throw new Error('--around needs a time');
+      options.around = argv[++i];
+    } else if (arg === '--window') {
+      const value = Number(argv[++i]);
+      if (!Number.isFinite(value) || value <= 0 || value > 86400) throw new Error('--window needs a number of seconds, more than 0 and at most 86400');
+      options.window = value;
+    } else if (arg === '--entry' || arg === '--limit') {
       const value = Number(argv[++i]);
       if (!Number.isInteger(value) || value < 1) throw new Error(`${arg} needs a whole number of 1 or more`);
       options[arg.slice(2)] = value;
@@ -228,7 +274,9 @@ export function parseArgs(argv) {
     else if (options.file) throw new Error('give one HAR file');
     else options.file = arg;
   }
-  if (!options.file) throw new Error('usage: node scripts/har-summary.mjs <file.har> [--entry N] [--limit N] [--all]');
+  if (!options.file) throw new Error('usage: node scripts/har-summary.mjs <file.har> [--entry N] [--limit N] [--all] [--around TIME [--window S]]');
+  if (options.window !== undefined && options.around === undefined) throw new Error('--window works only with --around');
+  if (options.entry !== undefined && options.around !== undefined) throw new Error('--entry shows one request; give --around without it');
   return options;
 }
 
