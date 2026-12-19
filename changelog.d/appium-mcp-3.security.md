@@ -1,0 +1,1 @@
+- **Fewer vulnerable dependencies**: the new `appium-mcp` tree and a `semver` override bring `npm audit` from 33 findings to 7. The two advisories left (`minimatch`, `ws`) are in the UiAutomator2 driver's bundled dependencies and wait for a driver release. (#157)
