@@ -88,7 +88,7 @@ Without Artemis installed, SOMA behaves exactly as before. Artemis is an autonom
 |----------|-------|
 | All | [Node.js](https://nodejs.org/) 22.23.4 or newer within Node 22, 24.22.1 or newer within Node 24, or 26.12.1 or newer (`^22.23.4 \|\| ^24.22.1 \|\| >=26.12.1`, required by `appium-mcp` and its dependencies; Node 23 and 25 are not supported). SOMA checks this before it installs `appium-mcp` |
 | 🤖 Android | Android SDK, `adb`, an emulator or physical device |
-| 🍎 iOS | macOS with Xcode and a simulator *(iOS isn't available locally on Windows/Linux)* |
+| 🍎 iOS | Apple silicon Mac with Xcode and a simulator *(iOS isn't available locally on Windows/Linux or Intel Macs)* |
 
 ## 🚀 Install
 
