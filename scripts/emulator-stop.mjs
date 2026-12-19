@@ -28,17 +28,31 @@ export function commandRunsAvd(line, name) {
 
 export const KILL_GRACE_MS = 10_000;
 
-// What `adb emu kill` did, from its exit code and output: 'accepted' on the console's own `OK`
-// line; 'refused' on a `KO` line or when adb itself failed; 'unclear' when adb exits 0 with
-// neither. adb exits 0 even when the console refuses, so the exit code alone would hide a
-// refusal. Empty output is what adb prints when the console drops the connection, and also,
+// What `adb emu kill` did, from its exit code and output: 'refused' on any `KO` line or when
+// adb itself failed; 'accepted' on the console's own `OK` line with no `KO`; 'unclear' when adb
+// exits 0 with neither. adb exits 0 even when the console refuses, so the exit code alone would
+// hide a refusal. `KO` is checked first: adb can pass through an `OK` from the console's connect
+// banner or an `auth` reply before the kill's own `KO`. Empty output is what adb prints when the console drops the connection, and also,
 // on a real emulator (Android 11 image, adb 35, Windows), after a kill that worked while
 // ~/.emulator_console_auth_token is empty: check whether the emulator went away before
 // treating it as refused.
 export function killOutcome({ ok, out }) {
-  if (ok && /^OK\b/m.test(out)) return 'accepted';
   if (!ok || /^KO\b/m.test(out)) return 'refused';
+  if (/^OK\b/m.test(out)) return 'accepted';
   return 'unclear';
+}
+
+// The AVD name from `adb emu avd name` ({ ok, out }), or null when there is none: adb failed,
+// the console refused (`KO`), or it printed its banner or an auth prompt (`Android Console: ...`)
+// instead. Console text is never taken as a name, so it can't make an approved emulator look
+// like another AVD.
+export function consoleAvdName({ ok, out }) {
+  if (!ok) return null;
+  const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.some((l) => /^KO\b/.test(l))) return null;
+  const first = lines[0];
+  if (!first || /^(OK\b|Android Console\b)/.test(first)) return null;
+  return first;
 }
 
 // Before the reboot -p fallback: whether the serial still runs the AVD the tester approved,
@@ -83,12 +97,14 @@ export async function leftAdb({ isOnline, graceMs = KILL_GRACE_MS, intervalMs = 
   return known === true ? 'online' : 'unknown';
 }
 
-// adb: { ok, serials } from `adb devices`; proc: true / false / null (process list unreadable).
-// 'stopped' only when both observers were read and neither still shows the emulator;
-// 'unknown' when either read failed, so a failed read is never taken as "gone".
+// adb: { ok, devices: [{ serial, state }] } from `adb devices`; proc: true / false / null (process
+// list unreadable). 'stopped' only when both observers were read and neither still shows the
+// emulator; 'unknown' when either read failed, so a failed read is never taken as "gone". With
+// the process gone, a target adb lists only as `offline` is not counted: adb can keep a stale
+// offline entry after the emulator exits.
 export function stopState({ adb, proc, targets }) {
   if (!adb.ok || proc === null) return 'unknown';
-  if (proc || adb.serials.some((s) => targets.includes(s))) return 'running';
+  if (proc || adb.devices.some((d) => targets.includes(d.serial) && d.state !== 'offline')) return 'running';
   return 'stopped';
 }
 

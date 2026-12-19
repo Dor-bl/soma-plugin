@@ -19,7 +19,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
-import { commandRunsAvd, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, reusedSerials, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, consoleAvdName, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, reusedSerials, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
 import { findAndroidSdk } from './android-sdk.mjs';
 
 const isWindows = process.platform === 'win32';
@@ -69,7 +69,7 @@ function avdName(serial) {
     const name = run(ADB, ['-s', serial, 'shell', 'getprop', prop], 5_000);
     if (name) return name;
   }
-  return run(ADB, ['-s', serial, 'emu', 'avd', 'name'], 5_000).split(/\r?\n/)[0]?.trim() || null;
+  return consoleAvdName(exec(ADB, ['-s', serial, 'emu', 'avd', 'name'], 5_000));
 }
 
 // Emulators adb knows about, as { serial, state, avd }. The AVD name is only readable once
@@ -202,9 +202,8 @@ if (args[0] === '--stop') {
         reused(serial);
       }
     }
-    const serials = listed.map((d) => d.serial);
-    const left = serials.filter((s) => watched.includes(s));
-    return { state: stopState({ adb: { ok: devices.ok, serials }, proc: avdProcessRunning(name), targets: watched }), left };
+    const left = listed.map((d) => d.serial).filter((s) => watched.includes(s));
+    return { state: stopState({ adb: { ok: devices.ok, devices: listed }, proc: avdProcessRunning(name), targets: watched }), left };
   };
   const last = await waitForStop({ observe, started, timeoutMs: stopMs });
   if (last.state === 'stopped') {

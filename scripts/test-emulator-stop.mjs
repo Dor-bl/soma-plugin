@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests for scripts/emulator-stop.mjs: `--stop` argument parsing and the stopped/running/unknown decision.
 import assert from 'node:assert/strict';
-import { commandRunsAvd, DEFAULT_STOP_SECONDS, killOutcome, leftAdb, parseStopArgs, reusedSerials, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
+import { commandRunsAvd, consoleAvdName, DEFAULT_STOP_SECONDS, killOutcome, leftAdb, parseStopArgs, reusedSerials, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -24,6 +24,25 @@ await test('killOutcome needs the OK line: adb exits 0 even when the console ref
   // adb itself failed (no console port, timeout)
   assert.equal(killOutcome({ ok: false, out: '' }), 'refused');
   assert.equal(killOutcome({ ok: false, out: 'OK: killing emulator, bye bye' }), 'refused');
+});
+
+await test('killOutcome reads any KO line as refused, even next to an OK', () => {
+  // The console's connect banner ends in OK before the kill's own KO
+  assert.equal(killOutcome({ ok: true, out: "Android Console: type 'help' for a list of commands\nOK\nKO: unknown command, try 'help'" }), 'refused');
+  assert.equal(killOutcome({ ok: true, out: 'OK\nKO: authentication required' }), 'refused');
+  assert.equal(killOutcome({ ok: true, out: 'KO: not allowed\nOK: killing emulator, bye bye' }), 'refused');
+  assert.equal(killOutcome({ ok: true, out: "Android Console: type 'help' for a list of commands\nOK\nOK: killing emulator, bye bye" }), 'accepted');
+});
+
+await test('consoleAvdName takes only a real name, never console text', () => {
+  assert.equal(consoleAvdName({ ok: true, out: 'Pixel_6\nOK' }), 'Pixel_6');
+  assert.equal(consoleAvdName({ ok: true, out: '\r\nPixel_6\r\nOK\r\n' }), 'Pixel_6');
+  for (const out of ["KO: unknown command, try 'help'", 'Android Console: Authentication required', "Android Console: type 'help' for a list of commands\nOK\nPixel_6\nOK", 'Pixel_6\nKO: not allowed', 'OK', '']) {
+    assert.equal(consoleAvdName({ ok: true, out }), null, JSON.stringify(out));
+  }
+  assert.equal(consoleAvdName({ ok: false, out: 'Pixel_6' }), null, 'a failed adb call names nothing');
+  // So sameAvd reads console text as unknown, not as another AVD
+  assert.equal(sameAvd(consoleAvdName({ ok: true, out: "KO: unknown command, try 'help'" }), 'Pixel_6'), 'unknown');
 });
 
 await test('killOutcome calls empty output unclear: a dropped connection, or a kill that worked with an empty token file', () => {
@@ -112,22 +131,30 @@ await test('reusedSerials drops a watched serial that another AVD took over whil
   assert.deepEqual(reusedSerials({ watched, devices, nameOf, name: 'Pixel_6' }), ['emulator-5554']);
   assert.deepEqual(reusedSerials({ watched, devices: [], nameOf, name: 'Pixel_6' }), []);
   // Once dropped, a serial adb still lists for the other AVD no longer holds the stop open
-  assert.equal(stopState({ adb: { ok: true, serials: ['emulator-5554'] }, proc: false, targets: [] }), 'stopped');
+  assert.equal(stopState({ adb: { ok: true, devices: [{ serial: 'emulator-5554', state: 'device' }] }, proc: false, targets: [] }), 'stopped');
 });
 
 await test('stopState says stopped only when both observers read cleanly and show nothing', () => {
   const targets = ['emulator-5554'];
-  assert.equal(stopState({ adb: { ok: true, serials: [] }, proc: false, targets }), 'stopped');
-  assert.equal(stopState({ adb: { ok: true, serials: ['emulator-5556'] }, proc: false, targets }), 'stopped');
-  assert.equal(stopState({ adb: { ok: true, serials: ['emulator-5554'] }, proc: false, targets }), 'running');
-  assert.equal(stopState({ adb: { ok: true, serials: [] }, proc: true, targets }), 'running');
+  assert.equal(stopState({ adb: { ok: true, devices: [] }, proc: false, targets }), 'stopped');
+  assert.equal(stopState({ adb: { ok: true, devices: [{ serial: 'emulator-5556', state: 'device' }] }, proc: false, targets }), 'stopped');
+  assert.equal(stopState({ adb: { ok: true, devices: [{ serial: 'emulator-5554', state: 'device' }] }, proc: false, targets }), 'running');
+  assert.equal(stopState({ adb: { ok: true, devices: [] }, proc: true, targets }), 'running');
+});
+
+await test('stopState ignores a stale offline entry once the emulator process is gone', () => {
+  const targets = ['emulator-5554'];
+  const offline = { ok: true, devices: [{ serial: 'emulator-5554', state: 'offline' }] };
+  assert.equal(stopState({ adb: offline, proc: false, targets }), 'stopped');
+  assert.equal(stopState({ adb: offline, proc: true, targets }), 'running');
+  assert.equal(stopState({ adb: offline, proc: null, targets }), 'unknown');
 });
 
 await test('stopState never treats a failed read as stopped', () => {
   const targets = ['emulator-5554'];
-  assert.equal(stopState({ adb: { ok: false, serials: [] }, proc: false, targets }), 'unknown');
-  assert.equal(stopState({ adb: { ok: true, serials: [] }, proc: null, targets }), 'unknown');
-  assert.equal(stopState({ adb: { ok: false, serials: [] }, proc: null, targets }), 'unknown');
+  assert.equal(stopState({ adb: { ok: false, devices: [] }, proc: false, targets }), 'unknown');
+  assert.equal(stopState({ adb: { ok: true, devices: [] }, proc: null, targets }), 'unknown');
+  assert.equal(stopState({ adb: { ok: false, devices: [] }, proc: null, targets }), 'unknown');
 });
 
 await test('waitForStop observes once even when the deadline has already passed', async () => {
