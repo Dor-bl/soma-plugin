@@ -1,5 +1,5 @@
 // Checks the app map files in a folder against the format in backends/app-map.md, so a map that
-// explore-app wrote wrongly (an XPath locator, a duplicate locator, a file named for another app)
+// explore-app wrote wrongly (an XPath locator, a missing `appVersion`, a file named for another app)
 // is found before a run quietly ignores or misuses it.
 //
 // Usage: node scripts/app-map-check.mjs <folder>
@@ -40,7 +40,7 @@ export function checkMap(name, text) {
   }
   let map;
   try {
-    map = JSON.parse(text);
+    map = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
     problem('not valid JSON');
     return result;
@@ -60,7 +60,7 @@ export function checkMap(name, text) {
     return result;
   }
 
-  const counts = { badScreen: 0, badEntry: 0, badStrategy: 0, xpath: 0, emptyValue: 0, duplicate: 0, badTo: 0, toMissing: 0 };
+  const counts = { badScreen: 0, badEntry: 0, badStrategy: 0, xpath: 0, emptyValue: 0, badTo: 0, toMissing: 0 };
   for (const screen of Object.values(map.screens)) {
     result.screens += 1;
     if (!isObject(screen) || !isObject(screen.elements)) {
@@ -68,7 +68,6 @@ export function checkMap(name, text) {
       continue;
     }
     const { elements } = screen;
-    const seen = new Set();
     for (const entry of Object.values(elements)) {
       if (!isObject(entry)) {
         counts.badEntry += 1;
@@ -79,15 +78,8 @@ export function checkMap(name, text) {
         if (typeof entry.strategy === 'string' && /xpath/i.test(entry.strategy)) counts.xpath += 1;
         else counts.badStrategy += 1;
       }
-      if (typeof entry.value !== 'string' || !entry.value.trim()) {
-        counts.emptyValue += 1;
-        continue;
-      }
-      // A non-string strategy is already counted above, and may not convert to a string
-      if (typeof entry.strategy !== 'string') continue;
-      const key = `${entry.strategy}\u0000${entry.value}`;
-      if (seen.has(key)) counts.duplicate += 1;
-      seen.add(key);
+      // Two element names may share one locator: it still finds one element, as backends/app-map.md asks
+      if (typeof entry.value !== 'string' || !entry.value.trim()) counts.emptyValue += 1;
     }
     if (screen.to === undefined) continue;
     if (!isObject(screen.to)) {
@@ -106,7 +98,6 @@ export function checkMap(name, text) {
     [counts.xpath, 'XPath locators (maps must never store XPath)'],
     [counts.badStrategy, `locators with a strategy other than ${STRATEGIES.join(' or ')}`],
     [counts.emptyValue, 'locators with an empty or missing `value`'],
-    [counts.duplicate, 'locators that repeat another on the same screen, so neither is unique'],
     [counts.badTo, '`to` entries that are not an element name'],
     [counts.toMissing, '`to` entries naming an element that is not on that screen'],
   ];
@@ -115,12 +106,13 @@ export function checkMap(name, text) {
 }
 
 // Reads a map that lstat found to be a regular file, through one descriptor: it is opened without
-// following a symlink where the OS allows it (O_NOFOLLOW; not on Windows), must still be the same
+// following a symlink where the OS allows it (O_NOFOLLOW; not on Windows) and without waiting for a
+// writer if it was swapped for a FIFO (O_NONBLOCK; not on Windows), must still be the same
 // regular file (device and inode) as the lstat result, and is read up to MAX_BYTES + 1 bytes only.
 // So a file replaced (by a symlink or another file) or grown after the lstat is never read whole.
 // Throws an error with code ECHANGED or EFBIG for those, or the open/read error.
 export function readMapFile(path, expected) {
-  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const st = fstatSync(fd, { bigint: true });
     if (!st.isFile() || st.dev !== BigInt(expected.dev) || st.ino !== BigInt(expected.ino)) {

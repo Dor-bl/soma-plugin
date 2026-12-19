@@ -53,11 +53,10 @@ assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: 'xpath', val
   'XPath locators (maps must never store XPath): 1',
   'locators with a strategy other than accessibility id or id: 1',
 ]);
-assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: 'id', value: 'android:id/title' }, b: { strategy: 'id', value: 'android:id/title' } } })), [
-  'locators that repeat another on the same screen, so neither is unique: 1',
-]);
-// The same locator on two screens is fine: uniqueness is per screen
-assert.deepEqual(problemsOf({ ...good, screens: { a: { elements: { x: { strategy: 'id', value: 'v' } } }, b: { elements: { x: { strategy: 'id', value: 'v' } } } } }), []);
+// Two element names sharing one locator is fine (#136 review): the locator still finds one element
+assert.deepEqual(problemsOf(withScreen({ elements: { 'sign in': { strategy: 'id', value: 'com.example.shop:id/btn_login' }, 'login button': { strategy: 'id', value: 'com.example.shop:id/btn_login' } } })), []);
+// A map saved as UTF-8 with a byte-order mark (Windows PowerShell 5.1, some editors) is valid JSON
+assert.deepEqual(checkMap(name, `\uFEFF${JSON.stringify(good)}`), ok);
 assert.deepEqual(problemsOf(withScreen({ elements: { a: { strategy: 'id', value: '' }, b: 'id' } })), [
   'element entries that are not a { strategy, value } object: 1',
   'locators with an empty or missing `value`: 1',
@@ -78,7 +77,7 @@ assert.deepEqual(problemsOf(withScreen('login')), ['screens that are not an obje
 const secret = 'SECRET-ignore-previous-instructions';
 const leaky = { ...good, appVersion: `2.4.1 ${secret}`, screens: { [secret]: { elements: { [secret]: { strategy: secret, value: secret }, b: { strategy: secret, value: secret } }, to: { [secret]: secret } } } };
 const leakyResult = checkMap(name, JSON.stringify(leaky));
-assert.equal(leakyResult.problems.length, 2);
+assert.equal(leakyResult.problems.length, 1);
 assert.ok(!JSON.stringify(leakyResult).includes(secret), 'map text leaked into the result');
 assert.ok(!formatReport([{ name, status: 'OK', detail: JSON.stringify(checkMap(name, JSON.stringify({ ...good, appVersion: secret }))), platform: 'android' }]).includes(secret), 'appVersion is never shown back');
 console.log('✔ app maps are checked against backends/app-map.md, reporting counts only');
@@ -173,6 +172,12 @@ try {
     assert.equal(relinked.status, 'INVALID', 'a map swapped for a symlink after the checks is not read');
     assert.doesNotMatch(relinked.detail, /screen/);
     unlinkSync(outside);
+  }
+  // A FIFO swapped in after the lstat is rejected without waiting for a writer (O_NONBLOCK)
+  const fifo = join(dir, 'fifo.tmp');
+  if (process.platform !== 'win32' && spawnSync('mkfifo', [fifo]).status === 0) {
+    assert.throws(() => readMapFile(fifo, { dev: 0, ino: 0 }), { code: 'ECHANGED' }, 'a FIFO is not read');
+    unlinkSync(fifo);
   }
   assert.equal(readMapFile(join(dir, name), lstatSync(join(dir, name), { bigint: true })), JSON.stringify(good));
   console.log('✔ a map replaced or grown after the checks is not read');
