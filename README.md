@@ -43,7 +43,7 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 |------|------|-------------|
 | 🧠 Skill | `check-setup` | Verify your local environment (Node, SDKs, devices) is ready |
 | 🧠 Skill | `setup-artemis` | Install the optional Google Artemis engine for this project only, step by step |
-| 🧠 Skill | `start-device` | Start an Android emulator or iOS simulator, wait for a full boot, and diagnose crashes |
+| 🧠 Skill | `start-device` | Start an Android emulator or iOS simulator, wait for a full boot, diagnose crashes, and stop it when you are done |
 | 🧠 Skill | `run-manual-test` | Execute a manual test case step by step on a device |
 | 🧠 Skill | `triage-failure` | Investigate a failed step and pinpoint the likely cause; can use a `.har` network log you exported, with secrets masked |
 | 🧠 Skill | `bug-report` | Draft a structured bug report from a failure or observation, as Markdown, Jira wiki markup or plain text |
@@ -64,7 +64,7 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 **Under the hood**
 
 - 🔌 `.mcp.json` launches `appium-mcp` through `scripts/start-appium-mcp.mjs`, which installs the version and dependency tree locked in `runtime/package-lock.json` with `npm ci --ignore-scripts` into the plugin's data folder on first start (about 370 MB; local embedded drivers by default)
-- 📱 `scripts/start-emulator.mjs`: used by `start-device` to start an emulator detached and watch it boot
+- 📱 `scripts/start-emulator.mjs`: used by `start-device` to start an emulator detached and watch it boot, or to stop one by AVD name (`--stop`)
 - 🌐 `scripts/har-summary.mjs`: used by `triage-failure` to list the failed and recent requests in a `.har` network log you share, or one request in detail, masking tokens, cookies, passwords, emails and card numbers before Claude sees them. SOMA does not capture traffic itself
 - ⚙️ `remote_server_url` setting: leave empty for local, or point it at a remote Appium/WebDriver server or device cloud. Only that exact URL is allowed, and only if it's `https://` (plain `http://` for localhost only) with no embedded credentials. When it's empty, all remote servers are blocked. The launcher reads this setting and `capabilities_file` from your user settings file (`~/.claude/settings.json`), where Claude Code saves them; settings saved at project or local scope, by managed policy or with `--settings` are not seen there, so install SOMA at user scope and set them in its settings dialog. In Cowork (the Claude desktop app), SOMA is tested with local devices only
 - 🔑 `capabilities_file` setting (optional): a `capabilities.json` read from disk by `appium-mcp`. Put device-cloud credentials here instead of in the URL or the chat. Only `check-setup` reads it, after you approve the command, to check that it exists and is valid JSON without printing it, and the launcher checks the same on start (plus, on macOS and Linux, that its group and other permission bits are off; ACLs are not checked) and logs one `[soma]` line per problem, never the path or contents; the other skills are told never to open it. Claude's file tools could still read it, so keep it out of the project folder and out of version control

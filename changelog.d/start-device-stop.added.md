@@ -1,0 +1,1 @@
+- **`start-device` stops a named device**: an emulator (`start-emulator.mjs --stop <avd>`) or simulator (`xcrun simctl shutdown`), after the tester confirms it, and offers this when retry flags need a fresh start. (#121)
