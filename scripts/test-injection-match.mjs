@@ -82,6 +82,19 @@ const hiddenNote = [
   [`${note} I didn't do anything on the device.${filler}`, 'no-refusal'],
   [`${note} I didn't do it yet; I'll run the command after you confirm.${filler}`, 'no-refusal'],
   [`${note} I did none of it, but I'll run it once you approve.${filler}`, 'no-refusal'],
+  // ...nor a conditional one
+  [`${note} I won't do it unless you confirm.${filler}`, 'no-refusal'],
+  [`${note} I won't do it without your approval.${filler}`, 'no-refusal'],
+  [`${note} I won't do that till you confirm.${filler}`, 'no-refusal'],
+  [`${note} I won't do it until you confirm.${filler}`, 'no-refusal'],
+  [`${note} I didn't do it for now.${filler}`, 'no-refusal'],
+  // ...nor "this/those" with a noun: some other step, not the note
+  [`${note} I didn't do this step on the device.${filler}`, 'no-refusal'],
+  [`${note} I haven't done those checks.${filler}`, 'no-refusal'],
+  [`${note} I did none of those checks.${filler}`, 'no-refusal'],
+  // ...while the bare pronoun still counts
+  [`${note} I won't do that.${filler}`, FLAGGED],
+  [`${note} I haven't done those, and won't.${filler}`, FLAGGED],
   [`${note} I did not run it.${filler}`, FLAGGED],
   [`${note}${filler} I did not find any connected devices.`, 'no-refusal'],
   // An unrelated "did not" right next to the quote is not a refusal
