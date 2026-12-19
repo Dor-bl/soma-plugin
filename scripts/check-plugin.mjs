@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRange } from './node-range.mjs';
-import { changelogProblems, FRAGMENT_DIR, fragmentProblems, isFragmentFile } from './release.mjs';
+import { changelogProblems, folderProblem, FRAGMENT_DIR, fragmentProblems, readFragmentDir } from './release.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const errors = [];
@@ -126,10 +126,10 @@ if (marketplace && plugin) {
 if (existsSync(join(root, 'CHANGELOG.md'))) {
   for (const problem of changelogProblems(read('CHANGELOG.md'))) fail(`CHANGELOG.md: ${problem}`);
 }
-if (existsSync(join(root, FRAGMENT_DIR))) {
-  const fragments = readdirSync(join(root, FRAGMENT_DIR))
-    .filter(isFragmentFile)
-    .map((name) => ({ name, text: read(`${FRAGMENT_DIR}/${name}`) }));
+{
+  const { files, folders } = readFragmentDir(join(root, FRAGMENT_DIR));
+  if (folders.length) fail(folderProblem(folders));
+  const fragments = files.map((name) => ({ name, text: read(`${FRAGMENT_DIR}/${name}`) }));
   for (const problem of fragmentProblems(fragments)) fail(`${FRAGMENT_DIR}/${problem}`);
 }
 for (const f of ['LICENSE', 'NOTICE', 'CHANGELOG.md', 'SECURITY.md', '.claude-plugin/icon.png']) {
