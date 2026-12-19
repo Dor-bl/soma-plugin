@@ -24,6 +24,12 @@ const found = (text) => [...text.matchAll(toolPattern(UNPREFIXED))].map((m) => m
   console.log('✔ ignores names that only contain a tool name');
 }
 
+// snake_case text with a single `_` before the name is not a tool name
+{
+  assert.deepEqual(found('def test_appium_login(): my_select_device = 1 _appium_find_element_'), []);
+  console.log('✔ ignores snake_case text that contains a tool name');
+}
+
 // Unlisted unprefixed tools
 {
   const tools = new Set(['appium_gesture', 'select_device', 'boot_simulator', undefined, 42]);

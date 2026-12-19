@@ -1,12 +1,13 @@
 // appium-mcp tool name helpers shared by check-plugin.mjs and mcp-smoke.mjs.
 
 // Matches appium-mcp tool names in prompt text: any `appium_*` name, plus the listed tools that
-// lack the prefix. The leading boundary is "no letter or digit before", not `\b`, because `\b`
-// treats `_` as a word character and would miss fully qualified names such as
-// `mcp__plugin_soma_appium-mcp__select_device`.
+// lack the prefix. The leading boundary is "no word character before, or exactly `__`", not `\b`,
+// because `\b` treats `_` as a word character and would miss fully qualified names such as
+// `mcp__plugin_soma_appium-mcp__select_device`. A single `_` is not a boundary, so snake_case
+// text such as `test_appium_login` or `my_select_device` is not taken for a tool name.
 export function toolPattern(unprefixed) {
   const names = ['appium_\\w+', ...unprefixed.map((n) => n.replace(/[^\w-]/g, ''))];
-  return new RegExp(`(?<![A-Za-z0-9])(?:${names.join('|')})\\b`, 'g');
+  return new RegExp(`(?:(?<!\\w)|(?<=__))(?:${names.join('|')})\\b`, 'g');
 }
 
 // Tool names the server registers without the `appium_` prefix that are not in `unprefixed`.
