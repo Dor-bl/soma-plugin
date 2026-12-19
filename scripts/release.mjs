@@ -14,7 +14,7 @@
 // prepared earlier (e.g. "## [0.2.0] - not yet tagged"). The release itself
 // (tag and GitHub release) is made by .github/workflows/release.yml when the
 // version change lands on main. --pr and --promote need git and a signed-in gh.
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,13 +107,18 @@ const FRAGMENT_NAME = /^([a-z0-9][a-z0-9-]*)\.([a-z]+)\.md$/;
 export const isFragmentFile = (name) => name !== 'README.md' && name !== 'Thumbs.db' && !name.startsWith('.');
 
 // What a changelog.d/ folder holds: the fragment file names, and any subfolders
-// (entries belong directly in changelog.d/; a subfolder is reported, never read)
+// (entries belong directly in changelog.d/; a subfolder is reported, never read).
+// A symlink counts as what it points to; a broken one is listed as a file, so reading it fails
 export function readFragmentDir(dir) {
   const entries = existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : [];
-  return {
-    files: entries.filter((e) => e.isFile() && isFragmentFile(e.name)).map((e) => e.name).sort(),
-    folders: entries.filter((e) => e.isDirectory()).map((e) => e.name).sort(),
-  };
+  const files = [];
+  const folders = [];
+  for (const e of entries) {
+    const target = e.isSymbolicLink() ? statSync(join(dir, e.name), { throwIfNoEntry: false }) : e;
+    if (target?.isDirectory()) folders.push(e.name);
+    else if ((!target || target.isFile()) && isFragmentFile(e.name)) files.push(e.name);
+  }
+  return { files: files.sort(), folders: folders.sort() };
 }
 export const folderProblem = (folders) =>
   `${folders.map((f) => `${FRAGMENT_DIR}/${f}/`).join(', ')}: no folders in ${FRAGMENT_DIR}/; put each entry file directly in it`;

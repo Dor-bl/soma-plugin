@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests for scripts/release.mjs: version bump, badge, changelog cut and release notes.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bumpBadge, bumpManifest, changelogProblems, changelogSection, compareVersions, cutChangelog, folderProblem, fragmentGroups, fragmentProblems, isFragmentFile, isValidDate, isValidSemver, keepEol, MAX_ENTRY, promoteProblem, readFragmentDir, releaseBranch, releaseNotes, sectionSummary } from './release.mjs';
@@ -247,6 +247,26 @@ test('readFragmentDir lists fragment files and reports subfolders', () => {
     mkdirSync(join(dir, 'archive'));
     assert.deepEqual(readFragmentDir(dir), { files: ['a.added.md', 'b.fixed.md'], folders: ['archive'] });
     assert.equal(folderProblem(['archive']), 'changelog.d/archive/: no folders in changelog.d/; put each entry file directly in it');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readFragmentDir follows symlinks: to a file is a fragment, to a folder is reported', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'soma-fragments-'));
+  try {
+    writeFileSync(join(dir, 'a.added.md'), '- X (#1)\n');
+    mkdirSync(join(dir, 'archive'));
+    try {
+      symlinkSync('a.added.md', join(dir, 'link.fixed.md'), 'file');
+      symlinkSync('archive', join(dir, 'old'), 'dir');
+      symlinkSync('missing.md', join(dir, 'broken.fixed.md'), 'file');
+    } catch (e) {
+      // Windows without Developer Mode cannot create symlinks
+      if (e.code === 'EPERM') return console.log('  (symlinks not permitted here; skipped)');
+      throw e;
+    }
+    assert.deepEqual(readFragmentDir(dir), { files: ['a.added.md', 'broken.fixed.md', 'link.fixed.md'], folders: ['archive', 'old'] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
