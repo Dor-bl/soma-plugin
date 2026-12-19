@@ -1,0 +1,1 @@
+- **Network log around the failing step**: `triage-failure` can list only the `.har` requests within 30 s of the failing step's time (`--around`), and counts the failures outside that window instead of listing them. (#89)
