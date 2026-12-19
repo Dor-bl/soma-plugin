@@ -13,18 +13,26 @@ console.log('✔ childEnv drops credential-looking variables and keeps the rest'
 for (const name of [
   'KEYSTORE_PASS', 'KEY_PASS', 'ANDROID_STORE_PASS', 'SIGNING_KEY_PASSPHRASE', 'GPG_PASSPHRASE',
   'FASTLANE_SESSION', 'MATCH_GIT_BASIC_AUTHORIZATION', 'AZURE_DEVOPS_EXT_PAT', 'SENTRY_DSN',
-  'GRADLE_AUTH', 'SESSION_COOKIE',
+  'GRADLE_AUTH', 'SESSION_COOKIE', 'BUILD_CERTIFICATE_BASE64', 'SIGNING_KEY', 'SUPPLY_JSON_KEY_DATA',
+  'KEYSTORE_PASS_B64', 'KEYSTORE_BASE64', 'DIST_P12',
 ]) {
   assert.ok(isSecretVariable(name, 'x'), `${name} should be dropped`);
 }
-console.log('✔ keystore, fastlane, PAT, DSN and cookie variables are dropped');
+console.log('✔ keystore, signing, fastlane, PAT, DSN and cookie variables are dropped');
 
 // Values: a URL with a user name or password is dropped whatever the name
 assert.ok(isSecretVariable('DATABASE_URL', 'postgres://app:hunter2@db.example.com/app'));
 assert.ok(isSecretVariable('GIT_REMOTE', 'https://x-access:abc@github.com/o/r.git'));
 assert.ok(isSecretVariable('MAVEN_REPO', 'https://deploy@repo.example.com/maven'));
+// a '/' in the password
+assert.ok(isSecretVariable('DATABASE_URL', 'postgres://app:ab/cd+ef@db/app'));
+assert.ok(isSecretVariable('GIT_REMOTE', 'https://u:ab/c@github.com/o/r.git'));
+assert.ok(isSecretVariable('CONFIG', 'see https://u:ab/c@github.com/o/r.git'));
 // ...except the proxy settings, which appium-mcp downloads through
-for (const name of ['HTTPS_PROXY', 'http_proxy', 'ALL_PROXY']) {
+for (const name of [
+  'HTTPS_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'npm_config_https_proxy', 'npm_config_http_proxy',
+  'npm_config_proxy', 'SOCKS_PROXY', 'FTP_PROXY',
+]) {
   assert.ok(!isSecretVariable(name, 'http://user:pass@proxy.example.com:3128'), `${name} should pass`);
 }
 console.log('✔ URLs with credentials are dropped, proxy settings pass');
@@ -40,3 +48,13 @@ for (const [name, value] of [
   assert.ok(!isSecretVariable(name, value), `${name} should pass`);
 }
 console.log('✔ session, path and plain URL variables pass');
+
+// Long values without separators (hex, base64 blobs in CI) are checked in linear time
+const long = 120_000;
+const started = performance.now();
+for (const value of ['a'.repeat(long), 'f0'.repeat(long / 2), 'Ab+/'.repeat(long / 4), 'x:'.repeat(long / 2)]) {
+  assert.ok(!isSecretVariable('BLOB', value));
+}
+const elapsed = performance.now() - started;
+assert.ok(elapsed < 1000, `long values took ${Math.round(elapsed)} ms`);
+console.log('✔ long values are checked quickly');
