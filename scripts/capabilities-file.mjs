@@ -1,0 +1,40 @@
+// Checks the capabilities file the launcher hands to appium-mcp (CAPABILITIES_CONFIG).
+// appium-mcp ignores a missing or invalid file without a word, so the tester only sees a
+// device-cloud authentication error much later. The launcher logs this check's result
+// instead. The file can hold device-cloud keys: the result never carries its path, its
+// contents or an error message (JSON.parse messages quote the text around the error).
+import { readFileSync, statSync } from 'node:fs';
+
+// Returns a list of problems, each a fixed sentence; empty when the file looks usable.
+export function capabilitiesFileProblems(path, { platform = process.platform, stat = statSync, read = readFileSync } = {}) {
+  let info;
+  try {
+    info = stat(path);
+  } catch (err) {
+    return [err && err.code === 'ENOENT' ? 'capabilities file not found; appium-mcp will start without it' : 'capabilities file cannot be checked; appium-mcp may not be able to read it'];
+  }
+  if (!info.isFile()) return ['capabilities file setting does not point to a file; appium-mcp will start without it'];
+  const problems = [];
+  let text;
+  try {
+    text = read(path, 'utf8');
+  } catch {
+    problems.push('capabilities file cannot be read; appium-mcp will start without it');
+  }
+  if (text !== undefined) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      problems.push('capabilities file is not a valid JSON object; appium-mcp will start without it');
+    }
+  }
+  // Windows ACLs are not visible in the mode bits, so only POSIX permissions are checked.
+  if (platform !== 'win32' && (info.mode & 0o077) !== 0) {
+    problems.push('capabilities file can be accessed by other users of this machine; restrict it to your account (chmod 600) because it can hold device-cloud keys');
+  }
+  return problems;
+}
