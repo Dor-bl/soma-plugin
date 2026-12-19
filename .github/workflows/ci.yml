@@ -66,6 +66,8 @@ jobs:
         run: node scripts/test-node-range.mjs
       - name: Capabilities file check tests
         run: node scripts/test-capabilities-file.mjs
+      - name: Emulator stop tests
+        run: node scripts/test-emulator-stop.mjs
       - name: HAR summary tests
         run: node scripts/test-har-summary.mjs
 
