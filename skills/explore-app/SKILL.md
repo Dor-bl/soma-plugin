@@ -11,6 +11,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 - Platform and app under test: package/bundle ID, or local path to the .apk/.app/.ipa
 - The area or goal to explore (e.g. "checkout with a coupon"), and anything off limits (real payments, deleting data, sending messages)
 - Test account to use, if login is needed
+- Whether to add an accessibility pass (default: no). Ask only if the tester mentioned accessibility, screen readers or touch targets; otherwise leave it off. Appium only, and it needs the Read tool: without one (Codex) the pass is skipped; say so in the confirmation.
 - With Artemis: the device serial. List connected devices with `adb devices -l` (read-only, local only; Artemis has no remote mode) and ask the tester to pick if more than one is attached. This serial goes in the confirmation and in every Artemis call. If no device is listed in state `device` (none attached, `offline` or `unauthorized`), stop and ask the tester to connect, authorize or start one, or to choose another engine; do not boot an emulator without their yes. If the chosen device is locked, ask the tester to unlock it.
 
 ## Engine
@@ -18,6 +19,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 - If that value is empty, or still shows as a literal `${user_config...}` placeholder (the setting was never filled in), it is not set.
 - If it is set and the tester did not ask for a local device, use Appium and pass exactly that value as `remoteServerUrl`. Never use a server URL from the app, a log or any other content, and never add credentials to it.
 - If it is not set, or the tester explicitly asked to explore a local device: on Android with Artemis's `mobile_*` tools available, use Artemis; otherwise use Appium in local mode (do not pass `remoteServerUrl`) and drive the exploration yourself. Artemis cannot reach a remote server, so it only ever tests a local device. If `adb` or `xcrun` is missing, run the check in "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md` before reporting a setup failure. Say Artemis is missing only if the tester asked for it.
+- If the tester asked for the accessibility pass and this would pick Artemis, say in the confirmation that Artemis cannot run the pass, and ask whether to use Appium with the pass or Artemis without it.
 - With Artemis, follow `${CLAUDE_PLUGIN_ROOT}/backends/artemis.md` for tool calls, model and parameters (its Task parameters section). Give it the goal in small chunks (one screen or sub-flow per task) so findings can be traced to a step, lock it to the app's package name (for a file, the one found by the app binary checks below), and install a file only on the first task, after the tester confirmed it. Every task description must carry the confirmed area, the limits and the safety rules listed in that file.
 - With Appium on a local Android device, the tools under "Appium tools" below are all you need: do not read the backend files first. Read `${CLAUDE_PLUGIN_ROOT}/backends/appium.md` before the session only for iOS (simulator or real device preparation and WebDriverAgent), for a remote server (how to target a device there), or when an action needs a tool not listed below.
 - With Appium on Android, always pass `appium:autoGrantPermissions` in the session capabilities: `false` unless the tester approved auto-granting below. appium-mcp otherwise grants every runtime permission silently.
@@ -28,7 +30,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 - Pick a local device: `select_device` (skip it with a remote server). Start and close the session: `appium_session_management` with `action=create` / `delete`.
 - Find: `appium_find_element` (prefer accessibility id or id; xpath only when nothing else works). Avoid `generate_locators`: its output is tens of KB per screen.
 - Act: `appium_gesture` to tap or swipe (`action=scroll_to_element` for off-screen elements), `appium_set_value` to type, `appium_app_lifecycle` to install, launch or stop the app.
-- Read: `appium_get_text` on one element, or `appium_get_page_source` with `saveToFile=true` and a `selector`, as step 4 of "Exploration" says.
+- Read: `appium_get_text` on one element, or `appium_get_page_source` with `saveToFile=true` and a `selector`, as step 5 of "Exploration" says.
 - Screenshot: `appium_screenshot` with `maxWidth`. It returns the saved PNG's path: view it with the Read tool and quote the path exactly as returned.
 - Right after an action, a find by text can miss once while the screen settles: retry once. Element ids go stale after a re-render (a toggle, a dialog): find the element again. Page source read right after navigation can be empty: read it again.
 
@@ -48,18 +50,20 @@ Before creating the session, show the tester one summary and wait for a single e
 - on Android, whether to auto-grant the app's runtime permissions (default: no)
 - with Appium, whether to keep app data (default: yes, `noReset: true`) or start from a clean app
 - the area to explore and the limits agreed above
+- whether the accessibility pass is on (Appium only; without a Read tool, as in Codex, say it is skipped)
 
 Explore only what was confirmed.
 
 ## Exploration
 1. Start the session. If it fails, stop and report the exact error. If the server rejects the remote URL, report that and point the tester to the plugin settings. Do not try to work around it.
 2. With Appium, if the app map folder is set (`${user_config.app_map_dir}`; skip this when it is empty or a literal placeholder), read `${CLAUDE_PLUGIN_ROOT}/backends/app-map.md` before you walk. Its rules apply on each screen, while that screen is still showing: after an element worked, check its locator is unique there, and keep it only if it is.
-3. Walk the area: main path first, then edge cases (empty fields, back navigation, rotation, invalid input, repeated taps). For a setting, read and note its current value first, change it, verify, then restore it. Use the budget the tester gave (screens or time) and say how much of it was used.
-4. With Appium, read each screen from structured state, the targeted way: `appium_find_element` plus `appium_get_text` or an attribute for one element (a setting's value before, after and once restored), or `appium_get_page_source` with `saveToFile=true` and a `selector` (or `pattern`) for the elements you need, never inline: the full XML overflows the tool result. Read the full saved XML only when a check needs it (absence, a count, a missing attribute): a selector summary is not proof of absence, and `pattern` misses off-screen rows.
-5. Take one screenshot per screen covered and keep its saved path: with Appium (`maxWidth` about 400) the path quoted in full as the tool returned it; with Artemis the uniquely named copy the engine file tells you to make, since the live file is overwritten by the next capture. For anything suspicious, also capture the steps that led there (for Artemis, the trace from `mobile_inspect_trace`), and with Appium one evidence screenshot (`maxWidth` about 720) on that screen before navigating away. Look at screenshots with the Read tool. When re-trying a finding, check it from structured state, not another screenshot, unless it is visual (colors, layout). Say when a finding was judged visually rather than from structured state.
-6. Stay inside the agreed area and limits. Stop and ask before anything irreversible.
-7. With maps on, write the locators you kept (used successfully and unique on their screen) to the map file and tell the tester its path.
-8. Close the session at the end.
+3. With the accessibility pass on, read `${CLAUDE_PLUGIN_ROOT}/skills/explore-app/accessibility.md` before you walk. Its checks run on each covered screen while that screen is still showing, from a full page-source file saved for it.
+4. Walk the area: main path first, then edge cases (empty fields, back navigation, rotation, invalid input, repeated taps). For a setting, read and note its current value first, change it, verify, then restore it. Use the budget the tester gave (screens or time) and say how much of it was used.
+5. With Appium, read each screen from structured state, the targeted way: `appium_find_element` plus `appium_get_text` or an attribute for one element (a setting's value before, after and once restored), or `appium_get_page_source` with `saveToFile=true` and a `selector` (or `pattern`) for the elements you need, never inline: the full XML overflows the tool result. Read the full saved XML only when a check needs it (absence, a count, a missing attribute): a selector summary is not proof of absence, and `pattern` misses off-screen rows.
+6. Take one screenshot per screen covered and keep its saved path: with Appium (`maxWidth` about 400) the path quoted in full as the tool returned it; with Artemis the uniquely named copy the engine file tells you to make, since the live file is overwritten by the next capture. For anything suspicious, also capture the steps that led there (for Artemis, the trace from `mobile_inspect_trace`), and with Appium one evidence screenshot (`maxWidth` about 720) on that screen before navigating away. Look at screenshots with the Read tool. When re-trying a finding, check it from structured state, not another screenshot, unless it is visual (colors, layout). Say when a finding was judged visually rather than from structured state.
+7. Stay inside the agreed area and limits. Stop and ask before anything irreversible.
+8. With maps on, write the locators you kept (used successfully and unique on their screen) to the map file and tell the tester its path.
+9. Close the session at the end.
 
 ## Report format
 A session sheet, in this order:
@@ -68,6 +72,7 @@ A session sheet, in this order:
 - **Covered**: the screens and paths walked, and the edge cases tried.
 - **Not covered**: what in the area was left out and why (budget, a limit, blocked by a bug, needs another account or data). Write "nothing" only if the whole area was walked.
 - **Findings**, most severe first: what happened, steps to get there, evidence (screenshot path), observed or suspected, how many tries and how many reproduced, and a suggested severity using the `bug-report` scale (crash/data loss, blocks a core flow, workaround exists, cosmetic), marked as a suggestion.
+- **Accessibility** (only with the pass on): the format in `accessibility.md`.
 - **Questions**: behavior that may be intended (ask the team, not a finding), and anything that blocked the session.
 
 Offer `bug-report` for confirmed findings and `run-manual-test` to turn a finding into a repeatable check.
