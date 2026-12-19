@@ -1,0 +1,1 @@
+- **Known Appium errors in triage.** `triage-failure` looks up errors such as `no such element`, `session not created` or a WebDriverAgent `ECONNREFUSED` in a new signatures table, names the row that matched and runs its check before classifying. (#130)
