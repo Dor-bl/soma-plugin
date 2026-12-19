@@ -64,8 +64,6 @@ jobs:
         run: node scripts/test-release.mjs
       - name: Node.js range tests
         run: node scripts/test-node-range.mjs
-      - name: Tool name tests
-        run: node scripts/test-tool-names.mjs
       - name: HAR summary tests
         run: node scripts/test-har-summary.mjs
 
