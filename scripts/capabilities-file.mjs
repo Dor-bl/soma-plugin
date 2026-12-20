@@ -3,10 +3,28 @@
 // device-cloud authentication error much later. The launcher logs this check's result
 // instead. The file can hold device-cloud keys: the result never carries its path, its
 // contents or an error message (JSON.parse messages quote the text around the error).
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+// True when a folder at or above the file's folder holds a `.git` entry (a folder, or a
+// file in a worktree or submodule). Only the file system is read: running git here would
+// load that repository's config, which can name commands to run.
+export function insideGitRepository(path, { exists = existsSync } = {}) {
+  let dir = dirname(resolve(path));
+  for (;;) {
+    try {
+      if (exists(join(dir, '.git'))) return true;
+    } catch {
+      return false;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
 
 // Returns a list of problems, each a fixed sentence; empty when the file looks usable.
-export function capabilitiesFileProblems(path, { platform = process.platform, stat = statSync, read = readFileSync } = {}) {
+export function capabilitiesFileProblems(path, { platform = process.platform, stat = statSync, read = readFileSync, exists = existsSync } = {}) {
   let info;
   try {
     info = stat(path);
@@ -35,6 +53,11 @@ export function capabilitiesFileProblems(path, { platform = process.platform, st
   // Windows ACLs are not visible in the mode bits, so only POSIX permissions are checked.
   if (platform !== 'win32' && (info.mode & 0o077) !== 0) {
     problems.push('capabilities file can be accessed by other users of this machine; restrict it to your account (chmod 600) because it can hold device-cloud keys');
+  }
+  // Ignored or not, a file in a repository is one `git add -f` or one changed .gitignore away
+  // from being committed, and it sits where project tools look.
+  if (insideGitRepository(path, { exists })) {
+    problems.push('capabilities file is inside a git repository; move it out of every repository folder (for example to your home folder) so its device-cloud keys cannot be committed');
   }
   return problems;
 }

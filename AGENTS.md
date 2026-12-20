@@ -35,7 +35,7 @@ node scripts/test-benchmark-stats.mjs # benchmark run parsing and summary
 node scripts/test-benchmark-chart.mjs # README benchmark chart, and that its SVGs match assets/benchmark-chart.json
 node scripts/test-release.mjs         # release script: version bump, changelog cut, notes, promote checks
 node scripts/test-node-range.mjs      # supportedNode parsing; the launcher stops on an unsupported Node before installing
-node scripts/test-capabilities-file.mjs # launcher's capabilities file check: no path or contents in its messages
+node scripts/test-capabilities-file.mjs # launcher's capabilities file check (incl. inside a git repository): no path or contents in its messages
 node scripts/test-har-summary.mjs    # HAR summary: masking, row selection, .har-only reads
 npx markdownlint-cli2 "**/*.md"
 node scripts/mcp-smoke.mjs           # first run installs ~370 MB; SMOKE_TIMEOUT_MS overrides, CLAUDE_PLUGIN_DATA sets the install folder

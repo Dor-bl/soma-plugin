@@ -1,10 +1,10 @@
 // Tests the launcher's capabilities file check (capabilities-file.mjs): missing, unreadable,
-// invalid and over-shared files are reported, and no message carries the path or contents.
+// invalid, over-shared and in-repository files are reported, and no message carries the path or contents.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { capabilitiesFileProblems } from './capabilities-file.mjs';
+import { capabilitiesFileProblems, insideGitRepository } from './capabilities-file.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'soma-caps-'));
 const secret = 'sk_live_SECRET123';
@@ -22,7 +22,10 @@ const stat = (path) => {
   if (!modes.has(path)) return info;
   return { isFile: () => info.isFile(), mode: (info.mode & ~0o777) | modes.get(path) };
 };
-const posix = (path) => capabilitiesFileProblems(path, { platform: 'linux', stat });
+// Only `.git` entries made by this test count, so a repository around the temp folder
+// (or a CI checkout) cannot change the results.
+const exists = (path) => path.startsWith(dir) && existsSync(path);
+const posix = (path) => capabilitiesFileProblems(path, { platform: 'linux', stat, exists });
 const leaks = (problems, path) => problems.some((p) => p.includes(path) || p.includes(secret) || p.includes(dir));
 
 try {
@@ -50,7 +53,7 @@ try {
   const shared = file('shared.json', '{}', 0o644);
   assert.equal(posix(shared).length, 1);
   assert.match(posix(shared)[0], /other users of this machine; restrict it to your account \(chmod 600\)/);
-  assert.deepEqual(capabilitiesFileProblems(shared, { platform: 'win32' }), []);
+  assert.deepEqual(capabilitiesFileProblems(shared, { platform: 'win32', exists }), []);
   // Both problems at once
   assert.equal(posix(file('both.json', 'nope', 0o640)).length, 2);
 
@@ -58,14 +61,36 @@ try {
   const denied = Object.assign(new Error(`EACCES: permission denied, stat '${good}'`), { code: 'EACCES' });
   const noStat = capabilitiesFileProblems(good, { platform: 'linux', stat: () => { throw denied; } });
   assert.deepEqual(noStat, ['capabilities file cannot be checked; appium-mcp may not be able to read it']);
-  const noRead = capabilitiesFileProblems(good, { platform: 'linux', stat, read: () => { throw denied; } });
+  const noRead = capabilitiesFileProblems(good, { platform: 'linux', stat, exists, read: () => { throw denied; } });
   assert.deepEqual(noRead, ['capabilities file cannot be read; appium-mcp will start without it']);
 
+  // Inside a git repository: a .git folder, or a .git file (worktree, submodule), at any level above
+  const repo = join(dir, 'repo');
+  mkdirSync(join(repo, '.git', 'objects'), { recursive: true });
+  mkdirSync(join(repo, 'config', 'cloud'), { recursive: true });
+  const inRepo = file(join('repo', 'config', 'cloud', 'caps.json'), '{}');
+  const inRepoProblems = posix(inRepo);
+  assert.equal(inRepoProblems.length, 1);
+  assert.match(inRepoProblems[0], /inside a git repository; move it out of every repository folder/);
+  assert.equal(insideGitRepository(inRepo, { exists }), true);
+  const worktree = join(dir, 'worktree');
+  mkdirSync(worktree);
+  writeFileSync(join(worktree, '.git'), 'gitdir: ../repo/.git/worktrees/w\n');
+  assert.equal(insideGitRepository(file(join('worktree', 'caps.json'), '{}'), { exists }), true);
+  // The check also runs on Windows, and adds to the other problems
+  assert.equal(capabilitiesFileProblems(inRepo, { platform: 'win32', exists }).length, 1);
+  assert.equal(posix(file(join('repo', 'bad.json'), 'nope', 0o644)).length, 3);
+  // Outside any repository, and a relative path is resolved before the walk
+  assert.equal(insideGitRepository(good, { exists }), false);
+  assert.equal(insideGitRepository('caps.json', { exists: (p) => p === join(process.cwd(), '.git') }), true);
+  // A failing lookup (permissions) is not reported as a repository
+  assert.equal(insideGitRepository(good, { exists: () => { throw denied; } }), false);
+
   // No message names the file or quotes what is in it
-  for (const path of [good, missing, folder, broken, shared]) assert.equal(leaks(posix(path), path), false, path);
+  for (const path of [good, missing, folder, broken, shared, inRepo]) assert.equal(leaks(posix(path), path), false, path);
   assert.equal(leaks(noStat, good) || leaks(noRead, good), false);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('✔ the launcher reports a missing, invalid or shared capabilities file without its path or contents');
+console.log('✔ the launcher reports a missing, invalid, shared or in-repository capabilities file without its path or contents');
