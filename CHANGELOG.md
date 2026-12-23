@@ -4,7 +4,29 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-`run-manual-test` reports now open with the device, OS, app version and date of the run, and the README says how to update SOMA in Codex.
+## [0.6.0] - 2026-12-08
+
+SOMA now runs in Cowork, the Claude desktop app: `appium-mcp` starts, Android works without `ANDROID_HOME`, and test runs hand off to `device-runner`. This release also adds native XCUITest generation, real iPhone session guidance, session-sheet exploration reports and bug-report duplicate search.
+
+### Added
+
+- **`generate-test` writes native Swift XCUITest for iOS**: Appium still verifies every locator on the live app, then the skill maps them to XCUITest queries and reports the `xcodebuild test` command. (#67)
+- **`bug-report` Regression and Workaround fields** (optional): last working and first broken build, and a workaround, filled only from what the tester observed and otherwise left out, never guessed. (#122)
+- **`explore-app` reports as a session sheet**: charter, budget used, what was and was not covered and why, findings most severe first with a suggested severity, and open questions. (#123)
+- **Environment header in `run-manual-test` reports**: engine, device model and OS version as the session reports them, local or remote, the app ID and version, and the date, with "not known" instead of a guess. `bug-report` can reuse it for its Environment line. (#129)
+- **Disk space check in `/soma:setup`.** It reports how much space is free where `appium-mcp` installs (about 370 MB) and flags less than 1 GB before the first start, instead of the install failing partway. (#134)
+- **`bug-report` suggests duplicate searches**: after the draft, 2 to 4 short search strings to paste into the tracker to check for an existing report before filing. (#140)
+- **Real iPhone sessions**: the Appium backend now says the RemoteXPC tunnel must be running on iOS 18+ and how to use WebDriverAgent already on the device, so runs no longer stop on an `xcodebuild` error. (#141)
+
+### Changed
+
+- **Updating SOMA in Codex.** The README says how to move Codex to a new SOMA version (remove and add the plugin) and to start a new session after the first `appium-mcp` install. (#127)
+
+### Fixed
+
+- **`appium-mcp` starts in Cowork.** The launcher now reads the remote server URL and capabilities file from your user settings file, since Cowork refused a server that took them from its config. Set them with SOMA installed at user scope. (#148)
+- **Android works when `ANDROID_HOME` is not set**, as in Cowork (the Claude desktop app), which starts `appium-mcp` without your shell variables: the launcher uses the Android SDK in its default folder if `adb` is there. (#149)
+- **`/soma:run-test` hands off to `device-runner` in Cowork.** In the Claude desktop app the agent got none of the Appium tools and the steps ran in the main conversation; it now has them there too. (#150)
 
 ## [0.5.0] - 2026-11-25
 
