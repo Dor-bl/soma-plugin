@@ -3,14 +3,25 @@
 // device-cloud authentication error much later. The launcher logs this check's result
 // instead. The file can hold device-cloud keys: the result never carries its path, its
 // contents or an error message (JSON.parse messages quote the text around the error).
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 // True when a folder at or above the file's folder holds a `.git` entry (a folder, or a
 // file in a worktree or submodule). Only the file system is read: running git here would
-// load that repository's config, which can name commands to run.
-export function insideGitRepository(path, { exists = existsSync } = {}) {
-  let dir = dirname(resolve(path));
+// load that repository's config, which can name commands to run. Both the path as written
+// and the file's real location are checked, so a symlinked folder cannot hide a repository.
+export function insideGitRepository(path, { exists = existsSync, realpath = realpathSync } = {}) {
+  if (gitAbove(dirname(resolve(path)), exists)) return true;
+  let real;
+  try {
+    real = realpath(path);
+  } catch {
+    return false;
+  }
+  return typeof real === 'string' && gitAbove(dirname(resolve(real)), exists);
+}
+
+function gitAbove(dir, exists) {
   for (;;) {
     try {
       if (exists(join(dir, '.git'))) return true;
@@ -24,7 +35,7 @@ export function insideGitRepository(path, { exists = existsSync } = {}) {
 }
 
 // Returns a list of problems, each a fixed sentence; empty when the file looks usable.
-export function capabilitiesFileProblems(path, { platform = process.platform, stat = statSync, read = readFileSync, exists = existsSync } = {}) {
+export function capabilitiesFileProblems(path, { platform = process.platform, stat = statSync, read = readFileSync, exists = existsSync, realpath = realpathSync } = {}) {
   let info;
   try {
     info = stat(path);
@@ -56,7 +67,7 @@ export function capabilitiesFileProblems(path, { platform = process.platform, st
   }
   // Ignored or not, a file in a repository is one `git add -f` or one changed .gitignore away
   // from being committed, and it sits where project tools look.
-  if (insideGitRepository(path, { exists })) {
+  if (insideGitRepository(path, { exists, realpath })) {
     problems.push('capabilities file is inside a git repository; move it out of every repository folder (for example to your home folder) so its device-cloud keys cannot be committed');
   }
   return problems;
