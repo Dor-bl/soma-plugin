@@ -78,6 +78,12 @@ const tests = [
       assert.doesNotMatch(cells[1], /flaky/i, `a signature alone cannot mean flaky: ${row}`);
       assert.ok(cells[2].length > 0, `row needs a check: ${row}`);
     }
+    // Crash and ANR rows name the failing process first, so a helper or Android failure is not blamed on the app
+    for (const signature of [/FATAL EXCEPTION/, /`ANR`/]) {
+      const row = rows.find((line) => signature.test(line));
+      assert.ok(row, `missing row for ${signature}`);
+      assert.match(row.split('|')[3], /read the process(?:, | or )package/i, `row must check which process failed first: ${row}`);
+    }
   }],
 ];
 
