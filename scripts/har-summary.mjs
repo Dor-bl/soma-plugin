@@ -149,7 +149,11 @@ export function resolveAround(entries, around) {
     if (Number.isNaN(start)) throw new Error('--around +S needs a start time on the first request; give an ISO time instead');
     return start + Number(text.slice(1)) * 1000;
   }
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(text) || Number.isNaN(Date.parse(text))) {
+  const date = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.exec(text);
+  // Date.parse rolls an impossible day (2026-02-29, 04-31) into the next month, so check it first
+  const day = date && new Date(0);
+  if (day) day.setUTCFullYear(Number(date[1]), Number(date[2]) - 1, Number(date[3]));
+  if (!date || day.getUTCMonth() !== Number(date[2]) - 1 || day.getUTCDate() !== Number(date[3]) || Number.isNaN(Date.parse(text))) {
     throw new Error('--around needs an ISO time with a zone (2026-12-15T14:32:05Z or ...+01:00) or +S seconds after the first request');
   }
   return Date.parse(text);
