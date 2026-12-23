@@ -83,6 +83,13 @@ try {
   // Outside any repository, and a relative path is resolved before the walk
   assert.equal(insideGitRepository(good, { exists }), false);
   assert.equal(insideGitRepository('caps.json', { exists: (p) => p === join(process.cwd(), '.git') }), true);
+  // A symlinked folder that leads into a repository is still found (the real location is
+  // injected, so the test needs no symlink permission on Windows), and a failing lookup is ignored
+  const linked = file('linked.json', '{}');
+  const intoRepo = (p) => (p === linked ? inRepo : p);
+  assert.equal(insideGitRepository(linked, { exists, realpath: intoRepo }), true);
+  assert.match(capabilitiesFileProblems(linked, { platform: 'linux', stat, exists, realpath: intoRepo })[0], /inside a git repository/);
+  assert.equal(insideGitRepository(linked, { exists, realpath: () => { throw denied; } }), false);
   // A failing lookup (permissions) is not reported as a repository
   assert.equal(insideGitRepository(good, { exists: () => { throw denied; } }), false);
 
