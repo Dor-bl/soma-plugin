@@ -1,0 +1,1 @@
+- **`bug-report` drafts from a run in the conversation**: after a failed `run-manual-test`, an `explore-app` finding or a `triage-failure` result, it fills environment, steps up to the failure, expected/actual, frequency and evidence from that report and asks only for the rest. (#144)
