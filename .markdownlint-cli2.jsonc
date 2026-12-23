@@ -7,9 +7,9 @@
     "MD022": false, // blank lines around headings
     "MD024": { "siblings_only": true }, // CHANGELOG repeats "Added" under each version
     "MD032": false, // blank lines around lists
-    "MD033": false, // inline HTML (README header)
+    "MD033": true, // no inline HTML: the plugin page in Claude prints it as text
     "MD036": false, // emphasis used as a heading
-    "MD041": false, // first line must be a heading (frontmatter, centered README header)
+    "MD041": false, // first line must be a heading (frontmatter, README logo)
     "MD060": false  // table pipe spacing
   },
   "ignores": ["node_modules/**", ".claude/**", ".runtime/**"]

@@ -64,6 +64,8 @@ jobs:
         run: node scripts/test-release.mjs
       - name: Node.js range tests
         run: node scripts/test-node-range.mjs
+      - name: Tool name tests
+        run: node scripts/test-tool-names.mjs
       - name: Capabilities file check tests
         run: node scripts/test-capabilities-file.mjs
       - name: Emulator stop tests
