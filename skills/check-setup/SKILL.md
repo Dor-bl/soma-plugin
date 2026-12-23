@@ -7,6 +7,10 @@ description: Check whether the tester's machine is ready to run mobile tests thr
 
 Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plugin's root folder. If that prefix still shows as a literal `${...}` placeholder (Codex does not fill it in), the root is the folder that contains the `skills` folder this file is in.
 
+## Where Claude runs (check first)
+Run `node -e "console.log(process.env.CLAUDE_CODE_REMOTE==='true'?'CLOUD':'LOCAL')"`. If it prints `CLOUD`, this is a Claude Code cloud session: the machine checks below would test the cloud machine, not the tester's. Report "Cloud session: local devices are not reachable" first, follow "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md`, and skip the Android, iOS and local Appium 2 checks (do not report them MISSING). If it prints `LOCAL`, run every check below as usual.
+
+## Remote server
 Remote Appium server URL configured: `${user_config.remote_server_url}`. If it is empty or still shows as a literal `${user_config...}` placeholder, no remote server is configured. If set, the device-side checks are not needed: confirm the URL responds, and skip the Android, local Appium 2 and iOS checks below. Still run the Node.js, npm and appium-mcp startup checks, since `appium-mcp` itself always runs on the tester's machine (`.mcp.json` starts it locally with Node through `scripts/start-appium-mcp.mjs`, which installs the pinned `appium-mcp` from its lockfile with `npm ci` on first start), and the test client checks, since generated scripts run there too.
 
 Remote URL checks (report each as OK / MISSING):
