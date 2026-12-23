@@ -137,6 +137,11 @@ assert.equal(resolveAround(timeline, ' +119.5 '), t120 - 500);
 assert.throws(() => resolveAround(timeline, '2026-12-15T06:02:00'), /with a zone/, 'a time without a zone is refused, not guessed');
 assert.throws(() => resolveAround(timeline, '06:02:00'), /with a zone/);
 assert.throws(() => resolveAround(timeline, '2026-13-45T06:02:00Z'), /with a zone/);
+for (const impossible of ['2026-02-29T06:02:00Z', '2026-02-30T06:02:00Z', '2026-04-31T06:02:00Z', '2026-00-10T06:02:00Z', '2026-01-00T06:02:00Z']) {
+  assert.throws(() => resolveAround(timeline, impossible), /with a zone/, `${impossible} is refused, not rolled into another day`);
+}
+assert.equal(resolveAround(timeline, '2024-02-29T06:02:00Z'), Date.parse('2024-02-29T06:02:00Z'), 'a leap day is accepted');
+assert.equal(resolveAround(timeline, '2026-01-31T23:59:59-01:00'), Date.parse('2026-02-01T00:59:59Z'), 'a month-end time with an offset is accepted');
 assert.throws(() => resolveAround([{ request: {} }], '+5'), /start time on the first request/);
 assert.ok(inWindow(timeline[1], t120, 30) && inWindow(timeline[1], t120, 20) && !inWindow(timeline[1], t120, 19));
 assert.ok(!inWindow(timeline[4], t120, 86400), 'an undated request is never in a window');
