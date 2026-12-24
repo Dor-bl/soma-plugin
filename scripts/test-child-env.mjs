@@ -58,3 +58,15 @@ for (const value of ['a'.repeat(long), 'f0'.repeat(long / 2), 'Ab+/'.repeat(long
 const elapsed = performance.now() - started;
 assert.ok(elapsed < 1000, `long values took ${Math.round(elapsed)} ms`);
 console.log('✔ long values are checked quickly');
+
+// A long list of URLs with ports reaches the password check for every URL; it must not
+// rescan the rest of the value each time, with or without a lone '@' at the end.
+const urls = JSON.stringify(Array.from({ length: 8_000 }, () => 'https://example.com:443/path'));
+const urlsStarted = performance.now();
+for (const value of [urls, urls + ' @', urls.replaceAll(',', ' ') + ' @']) {
+  assert.ok(!isSecretVariable('URL_LIST', value));
+}
+assert.ok(isSecretVariable('URL_LIST', urls + ',"https://u:p@h"'));
+const urlsElapsed = performance.now() - urlsStarted;
+assert.ok(urlsElapsed < 1000, `long URL lists took ${Math.round(urlsElapsed)} ms`);
+console.log('✔ long URL lists are checked quickly');
