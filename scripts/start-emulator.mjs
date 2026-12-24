@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { POWERSHELL } from './system-tools.mjs';
 import { commandRunsAvd, consoleAvdName, KILL_GRACE_MS, killOutcome, leftAdb, parseStopArgs, reusedSerials, sameAvd, stopState, waitForStop } from './emulator-stop.mjs';
 import { findAndroidSdk } from './android-sdk.mjs';
+import { formatAvdLine, readAvdInfo } from './avd-info.mjs';
 
 const isWindows = process.platform === 'win32';
 // Without either variable (as in Cowork), the default SDK folder, like the launcher uses.
@@ -110,6 +111,8 @@ if (args[0] === '--list') {
   const running = adbEmulators(true);
   console.log(`emulator: ${EMULATOR}`);
   console.log(`AVDs: ${avds.length ? avds.join(', ') : '(none found)'}`);
+  // What each AVD runs, read from its files, so one can be picked by Android version
+  for (const name of avds) console.log(formatAvdLine(name, readAvdInfo(name)));
   for (const r of running) console.log(`running: ${r.serial} ${r.state} avd=${r.avd ?? 'unknown (still starting)'}`);
   if (!running.length) console.log('running: (none)');
   process.exit(avds.length ? 0 : 3);
