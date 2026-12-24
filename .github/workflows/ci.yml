@@ -70,6 +70,8 @@ jobs:
         run: node scripts/test-capabilities-file.mjs
       - name: Emulator stop tests
         run: node scripts/test-emulator-stop.mjs
+      - name: Emulator stop command tests (fake adb)
+        run: node scripts/test-emulator-stop-cli.mjs
       - name: HAR summary tests
         run: node scripts/test-har-summary.mjs
 
