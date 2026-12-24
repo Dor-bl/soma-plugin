@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Runs start-emulator.mjs --stop end to end against fake adb and emulator tools (in a
-// temporary ANDROID_HOME), so the device choice, the name rechecks, the shutdown commands
-// and the exit codes are tested, not only the helpers in emulator-stop.mjs. POSIX only: the
-// fakes are node scripts run through their shebang.
+// temporary ANDROID_HOME) and a fake ps first on PATH, so the device choice, the name
+// rechecks, the shutdown commands and the exit codes are tested, not only the helpers in
+// emulator-stop.mjs, and an emulator running on the developer's machine does not change the
+// results. POSIX only: the fakes are node scripts run through their shebang.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 if (process.platform === 'win32') {
@@ -49,6 +50,16 @@ const FAKE_ADB = [
   'process.exit(0);',
   '',
 ].join('\n');
+// The script reads the process list with plain `ps` (from PATH): the fake prints the
+// scenario's ps lines, none by default, instead of the host's real processes.
+const FAKE_PS = [
+  '#!/usr/bin/env node',
+  "const fs = require('node:fs');",
+  "const s = JSON.parse(fs.readFileSync(process.env.FAKE_ADB_STATE, 'utf8'));",
+  "for (const line of s.ps ?? []) console.log(line);",
+  'process.exit(0);',
+  '',
+].join('\n');
 const FAKE_EMULATOR = [
   '#!/usr/bin/env node',
   "if (process.argv[2] === '-list-avds') console.log('Pixel_6');",
@@ -67,6 +78,10 @@ function runStop(scenario) {
     writeFileSync(emulator, FAKE_EMULATOR);
     chmodSync(adb, 0o755);
     chmodSync(emulator, 0o755);
+    mkdirSync(join(home, 'bin'));
+    const ps = join(home, 'bin', 'ps');
+    writeFileSync(ps, FAKE_PS);
+    chmodSync(ps, 0o755);
     const state = join(home, 'state.json');
     const log = join(home, 'adb.log');
     writeFileSync(state, JSON.stringify(scenario));
@@ -74,7 +89,7 @@ function runStop(scenario) {
     const r = spawnSync(process.execPath, [script, '--stop', 'Pixel_6', '--timeout', '2'], {
       encoding: 'utf8',
       timeout: 60_000,
-      env: { ...process.env, ANDROID_HOME: home, ANDROID_SDK_ROOT: '', FAKE_ADB_STATE: state, FAKE_ADB_LOG: log },
+      env: { ...process.env, PATH: join(home, 'bin') + delimiter + process.env.PATH, ANDROID_HOME: home, ANDROID_SDK_ROOT: '', FAKE_ADB_STATE: state, FAKE_ADB_LOG: log },
     });
     const calls = JSON.parse('[' + readFileSync(log, 'utf8').replace(/,$/, '') + ']').map((c) => c.join(' '));
     return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? ''), calls };
@@ -95,6 +110,13 @@ test('--stop with nothing running exits 0 and sends no shutdown command', () => 
   const r = runStop({ devices: [''], names: ['Pixel_6'], kill: '' });
   assert.equal(r.code, 0, r.out);
   assert.ok(r.out.includes('STATUS: NOT RUNNING: Pixel_6'), r.out);
+  assert.ok(!sent(r, 'emu kill') && !sent(r, 'reboot -p'), r.calls.join(', '));
+});
+
+test('--stop leaves an emulator adb cannot name yet running and exits 3', () => {
+  const r = runStop({ devices: ['emulator-5554 offline'], names: ['Pixel_6'], kill: '', ps: ['/sdk/emulator/qemu-system-x86_64 -avd Pixel_6 -port 5554'] });
+  assert.equal(r.code, 3, r.out);
+  assert.ok(r.out.includes('STATUS: NOT STOPPED: Pixel_6 is running but adb cannot name it yet'), r.out);
   assert.ok(!sent(r, 'emu kill') && !sent(r, 'reboot -p'), r.calls.join(', '));
 });
 
