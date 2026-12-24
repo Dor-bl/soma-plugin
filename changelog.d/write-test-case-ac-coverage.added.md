@@ -1,0 +1,1 @@
+- **Test cases show acceptance-criteria coverage**: when a story lists acceptance criteria, `write-test-case` numbers them and adds a table of the steps that check each one, with uncovered criteria and why. (#167)
