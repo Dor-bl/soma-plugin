@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  detail, isFailed, isSensitiveKey, maskBody, maskHeader, maskText, maskUrl, parseArgs, parseHar, readHar, selectRows, summary,
+  detail, inWindow, isFailed, isSensitiveKey, maskBody, maskHeader, maskText, maskUrl, parseArgs, parseHar, readHar, resolveAround, selectRows, summary,
 } from './har-summary.mjs';
 
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl';
@@ -120,6 +120,48 @@ assert.ok(!table.includes('logo.png'));
 assert.match(summary(entries, { limit: 3 }), /1 older successful requests not listed/);
 assert.match(summary([]), /^0 requests, 0 failed/);
 
+// --around: only requests near the failing step; failures outside it are counted, not listed
+const timeline = [
+  entry(0, 'GET', 'https://api.example.com/config', 500),
+  entry(100, 'GET', 'https://api.example.com/cart', 200),
+  entry(110, 'GET', 'https://cdn.example.com/item.png', 200, 'image/png'),
+  entry(125, 'POST', 'https://api.example.com/checkout', 502),
+  { request: { method: 'GET', url: 'https://api.example.com/undated' }, response: { status: 200 } },
+  entry(200, 'GET', 'https://api.example.com/feed', 200),
+];
+const t120 = Date.parse(at(120));
+assert.equal(resolveAround(timeline, '2026-12-15T06:02:00Z'), t120);
+assert.equal(resolveAround(timeline, '2026-12-15T07:02:00+01:00'), t120, 'an offset is honored');
+assert.equal(resolveAround(timeline, '+120'), t120, '+S counts from the first request');
+assert.equal(resolveAround(timeline, ' +119.5 '), t120 - 500);
+assert.throws(() => resolveAround(timeline, '2026-12-15T06:02:00'), /with a zone/, 'a time without a zone is refused, not guessed');
+assert.throws(() => resolveAround(timeline, '06:02:00'), /with a zone/);
+assert.throws(() => resolveAround(timeline, '2026-13-45T06:02:00Z'), /with a zone/);
+for (const impossible of ['2026-02-29T06:02:00Z', '2026-02-30T06:02:00Z', '2026-04-31T06:02:00Z', '2026-00-10T06:02:00Z', '2026-01-00T06:02:00Z']) {
+  assert.throws(() => resolveAround(timeline, impossible), /with a zone/, `${impossible} is refused, not rolled into another day`);
+}
+assert.equal(resolveAround(timeline, '2024-02-29T06:02:00Z'), Date.parse('2024-02-29T06:02:00Z'), 'a leap day is accepted');
+assert.equal(resolveAround(timeline, '2026-01-31T23:59:59-01:00'), Date.parse('2026-02-01T00:59:59Z'), 'a month-end time with an offset is accepted');
+assert.throws(() => resolveAround([{ request: {} }], '+5'), /start time on the first request/);
+assert.ok(inWindow(timeline[1], t120, 30) && inWindow(timeline[1], t120, 20) && !inWindow(timeline[1], t120, 19));
+assert.ok(!inWindow(timeline[4], t120, 86400), 'an undated request is never in a window');
+assert.deepEqual(selectRows(timeline, { around: t120 }), [1, 3], 'static and out-of-window requests left out');
+assert.deepEqual(selectRows(timeline, { around: t120, all: true }), [1, 2, 3]);
+assert.deepEqual(selectRows(timeline, { around: t120, window: 5 }), [3]);
+assert.deepEqual(selectRows(timeline, { around: t120, limit: 1 }), [3], 'failures in the window are never capped');
+const near = summary(timeline, { around: '2026-12-15T06:02:00Z' });
+assert.match(near, /^6 requests, 2 failed/);
+assert.match(near, /\nWindow: 30 s either side of 2026-12-15T06:02:00\.000Z, \+120\.0 s; 3 requests in it\.\n/);
+assert.match(near, /3 requests outside the window not listed, 1 of them failed \(drop --around to see them\)/);
+assert.match(near, /\n1 image, font, style and script requests not listed/);
+assert.doesNotMatch(near, /older successful requests not listed/);
+assert.match(near, /\| 4 \| 125\.0 \| POST \| 502 ✗ \|/);
+assert.ok(!near.includes('/config') && !near.includes('/feed') && !near.includes('/undated'));
+assert.match(summary(timeline, { around: '+120', limit: 1 }), /1 older successful requests not listed/);
+assert.match(summary(timeline, { around: '+1000' }), /0 requests in it[^]*\| - \| - \| - \| - \| - \| - \| \(no requests\) \|/);
+assert.equal(summary(timeline), summary(timeline, {}), 'no --around, no window lines');
+assert.doesNotMatch(summary(timeline), /Window:/);
+
 const one = detail(entries, 3);
 assert.match(one, /^#3 POST https:\/\/api\.example\.com\/login\nStatus: 401 Unauthorized\n/);
 assert.match(one, /Cookie: \[REDACTED\]/);
@@ -144,6 +186,12 @@ assert.throws(() => parseArgs(['run.har', '--entry', '0']), /whole number/);
 assert.throws(() => parseArgs(['run.har', '--bogus']), /unknown option/);
 assert.throws(() => parseArgs([]), /usage/);
 assert.throws(() => parseArgs(['a.har', 'b.har']), /one HAR file/);
+assert.deepEqual(parseArgs(['run.har', '--around', '+12', '--window', '5']), { all: false, limit: 60, around: '+12', window: 5, file: 'run.har' });
+assert.throws(() => parseArgs(['run.har', '--around']), /needs a time/);
+assert.throws(() => parseArgs(['run.har', '--window', '5']), /only with --around/);
+assert.throws(() => parseArgs(['run.har', '--around', '+1', '--window', '0']), /seconds/);
+assert.throws(() => parseArgs(['run.har', '--around', '+1', '--window', 'soon']), /seconds/);
+assert.throws(() => parseArgs(['run.har', '--around', '+1', '--entry', '2']), /without it/);
 
 // Files: only .har is read, and the CLI masks end to end
 const dir = mkdtempSync(join(tmpdir(), 'soma-har-'));
@@ -163,6 +211,13 @@ try {
   assert.equal(bad.status, 1);
   assert.match(bad.stdout, /^ERROR: only \.har files are read/);
   assert.match(run(join(dir, 'missing.har')).stdout, /^ERROR: file not found/);
+  const windowed = run(har, '--around', '2026-12-15T06:00:02Z', '--window', '1');
+  assert.equal(windowed.status, 0, windowed.stdout + windowed.stderr);
+  assert.match(windowed.stdout, /Window: 1 s either side of 2026-12-15T06:00:02\.000Z, \+2\.0 s; 3 requests in it\./);
+  assert.ok(!windowed.stdout.includes('hunter2') && !windowed.stdout.includes('/config'));
+  const noZone = run(har, '--around', '2026-12-15T06:00:02');
+  assert.equal(noZone.status, 1);
+  assert.match(noZone.stdout, /^ERROR: --around needs an ISO time with a zone/);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

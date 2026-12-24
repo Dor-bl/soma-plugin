@@ -37,7 +37,7 @@ node scripts/test-release.mjs         # release script: version bump, changelog 
 node scripts/test-node-range.mjs      # supportedNode parsing; the launcher stops on an unsupported Node before installing
 node scripts/test-tool-names.mjs      # appium-mcp tool names in prompts, unlisted unprefixed tools, strict-CI detection
 node scripts/test-capabilities-file.mjs # launcher's capabilities file check (incl. inside a git repository): no path or contents in its messages
-node scripts/test-har-summary.mjs    # HAR summary: masking, row selection, .har-only reads
+node scripts/test-har-summary.mjs    # HAR summary: masking, row selection, --around time window, .har-only reads
 npx markdownlint-cli2 "**/*.md"
 node scripts/mcp-smoke.mjs           # first run installs ~370 MB; SMOKE_TIMEOUT_MS overrides, CLAUDE_PLUGIN_DATA sets the install folder
 node scripts/check-node-range.mjs    # after mcp-smoke: every runtime package supports supportedNode (same CLAUDE_PLUGIN_DATA)
