@@ -15,6 +15,8 @@ Starting an emulator or simulator changes the tester's machine. If they asked fo
 
 Pick the platform from what the tester said (an AVD name means Android; an iPhone or iPad name, or "simulator", means iOS). If it is unclear, ask. Then follow the matching section.
 
+droidsim (`android apksim`, no emulator): if the tester asks for it, or for a quick launch check of an APK without an emulator, follow `${CLAUDE_PLUGIN_ROOT}/backends/droidsim.md` instead of the sections below. It is not a device for `run-manual-test`, `explore-app` or `generate-test`.
+
 Physical devices are not started here. For Android, ask the tester to connect it with USB debugging on and accept the prompt, then confirm it shows as `device` in `adb devices`. For a real iPhone or iPad (macOS only), use the "Prepare a real iOS device" operation and the real-device session setup (the tunnel and WebDriverAgent capabilities) in `${CLAUDE_PLUGIN_ROOT}/backends/appium.md`.
 
 ## Android emulator
@@ -24,6 +26,7 @@ Use an AVD name, UDID or serial only as copied verbatim from the `--list`, `simc
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/start-emulator.mjs" --list`.
 - A line starting `✘ SETUP:` (exit 3): `adb` or the emulator is missing or broken. Report it and offer the `check-setup` skill; do not continue.
 - No AVDs found: say so and point the tester to Android Studio's Device Manager to create one. Do not create one yourself.
+- `--list` also prints one `avd: <name>` line per AVD with what it runs, when its files are readable: `api=` (API level), `android=` (Android version), `tag=` (system image, e.g. `google_apis_playstore` has the Play Store, `default` has no Google apps), `abi=` and `device=`; `details=unknown` when they are not. If the tester asks for an Android version, API level or Play Store image instead of a name, use the AVD whose line matches; if several match, ask which; if none does, say so and list what exists, and do not create one.
 - Use the AVD the tester named. Otherwise: if exactly one AVD exists, or exactly one is already running and `--list` names its AVD, use it; if more than one could fit, or a running emulator shows `avd=unknown` while several AVDs exist, ask which.
 - Always go on to step 2, even for an emulator that is already running: `device` in adb only means it is reachable, not that Android has finished booting.
 

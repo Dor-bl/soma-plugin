@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Draws the README benchmark chart (assets/benchmark-light.svg and benchmark-dark.svg)
+// Draws the README benchmark chart (assets/benchmark-light.svg; also benchmark-dark.svg, which the
+// plain-Markdown README does not use)
 // from a benchmark results file. Which file, and an optional note on the plain arm's
 // failures, are set in assets/benchmark-chart.json.
 //
