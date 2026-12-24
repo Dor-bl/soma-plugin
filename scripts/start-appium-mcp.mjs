@@ -12,6 +12,7 @@ import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, o
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allowRegexFor } from './allowlist.mjs';
+import { capabilitiesFileProblems } from './capabilities-file.mjs';
 import { childEnv } from './child-env.mjs';
 import { findAndroidSdk } from './android-sdk.mjs';
 import { resolveSettings } from './plugin-settings.mjs';
@@ -449,8 +450,14 @@ if (androidSdk) {
   env.ANDROID_HOME = androidSdk;
   log(`ANDROID_HOME was not set; using the Android SDK found at ${androidSdk}`);
 }
-if (capabilitiesFile) env.CAPABILITIES_CONFIG = capabilitiesFile;
-else delete env.CAPABILITIES_CONFIG;
+if (capabilitiesFile) {
+  env.CAPABILITIES_CONFIG = capabilitiesFile;
+  // appium-mcp reads this file and ignores it silently when it is missing or invalid.
+  // Report that here, without the path or contents (see capabilities-file.mjs).
+  for (const problem of capabilitiesFileProblems(capabilitiesFile)) log(problem);
+} else {
+  delete env.CAPABILITIES_CONFIG;
+}
 // Screenshots and saved page sources go to the OS temp folder unless these are set, where
 // other local users can read screenshots on a shared host. Default to private folders in
 // the data dir; a value the tester set is kept.

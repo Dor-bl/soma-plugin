@@ -1,24 +1,11 @@
-<div align="center">
-
-<img src="assets/logo-wordmark.svg" alt="SOMA - Spear of Mobile Agents" width="480">
+![SOMA - Spear of Mobile Agents](https://raw.githubusercontent.com/Dor-bl/soma-plugin/main/assets/logo-wordmark.svg)
 
 *A Claude plugin for mobile QA testers: run manual test cases on real devices, triage failures, and write bug reports.*
 
 [![CI](https://github.com/Dor-bl/soma-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/Dor-bl/soma-plugin/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)](.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)](https://github.com/Dor-bl/soma-plugin/blob/main/.claude-plugin/plugin.json)
 [![License](https://img.shields.io/badge/license-Apache%202.0-green.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Claude Plugin](https://img.shields.io/badge/Claude-plugin-D97757?logo=anthropic&logoColor=white)](https://docs.claude.com/en/docs/claude-code/plugins)
-[![Codex Plugin](https://img.shields.io/badge/Codex-plugin%20(experimental)-412991)](#in-codex-experimental)
 [![Powered by appium-mcp](https://img.shields.io/badge/powered%20by-appium--mcp-662d91?logo=appium&logoColor=white)](https://github.com/appium/appium-mcp)
-![Status](https://img.shields.io/badge/status-beta-yellow.svg)
-
-![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
-![iOS](https://img.shields.io/badge/iOS-000000?logo=apple&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-22.19%2B%20%7C%2024%2B-339933?logo=nodedotjs&logoColor=white)
-[![Engine: Appium](https://img.shields.io/badge/engine-Appium%20(default)-662d91?logo=appium&logoColor=white)](backends/appium.md)
-[![Engine: Google Artemis](https://img.shields.io/badge/engine-Google%20Artemis%20(optional)-4285F4?logo=google&logoColor=white)](backends/artemis.md)
-
-</div>
 
 ---
 
@@ -28,31 +15,24 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 
 **No code required.** Manual QA can use SOMA as is: describe a test case in plain language, watch it run on a device, and get a bug report when something fails. Generating automated tests (`/soma:gen-test`) is optional.
 
-<p align="center">
-  <a href="benchmarks/README.md#rerun-after-device-runner-2026-11-19">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
-      <img src="assets/benchmark-light.svg" alt="Benchmark on the Android Settings app, 3 tasks x 3 runs per arm, mean per run, plain Claude Code with appium-mcp against the same with SOMA: context per turn 38.0k to 19.4k tokens (-49%), total tokens 678k to 408k (-40%), cost per run $0.182 to $0.176 (-3%), wall time 76 s to 86 s (+13%). Runs passed: plain 8/9, SOMA 9/9." width="720">
-    </picture>
-  </a>
-</p>
+[![Benchmark on the Android Settings app, 3 tasks x 3 runs per arm, mean per run, plain Claude Code with appium-mcp against the same with SOMA: context per turn 38.0k to 19.4k tokens (-49%), total tokens 678k to 408k (-40%), cost per run $0.182 to $0.176 (-3%), wall time 76 s to 86 s (+13%). Runs passed: plain 8/9, SOMA 9/9.](https://raw.githubusercontent.com/Dor-bl/soma-plugin/main/assets/benchmark-light.svg)](https://github.com/Dor-bl/soma-plugin/blob/main/benchmarks/README.md#rerun-after-device-runner-2026-11-19)
 
 ## 📦 What's inside
 
 | Type | Name | Description |
 |------|------|-------------|
 | 🧠 Skill | `check-setup` | Verify your local environment (Node, SDKs, devices) is ready |
-| 🧠 Skill | `setup-artemis` | Install the optional Google Artemis engine for this project only, step by step |
+| 🧠 Skill | `setup-artemis` | Install the optional Google Artemis engine for this project only, step by step, or remove it again |
 | 🧠 Skill | `start-device` | Start an Android emulator or iOS simulator, wait for a full boot, and diagnose crashes |
 | 🧠 Skill | `run-manual-test` | Execute a manual test case step by step on a device |
-| 🧠 Skill | `triage-failure` | Investigate a failed step and pinpoint the likely cause |
+| 🧠 Skill | `triage-failure` | Investigate a failed step and pinpoint the likely cause; can use a `.har` network log you exported, with secrets masked |
 | 🧠 Skill | `bug-report` | Draft a structured bug report from a failure or observation, as Markdown, Jira wiki markup or plain text |
 | 🧠 Skill | `generate-test` | Turn a manual test case into an automated Appium or native Swift XCUITest (iOS) script |
 | 🧠 Skill | `explore-app` | Exploratory testing of an app area; reports suspected issues with evidence |
-| 🧠 Skill | `write-test-case` | Draft a manual test case from a feature, user story or bug report, ready for `run-manual-test` |
+| 🧠 Skill | `write-test-case` | Draft a manual test case from a feature, user story or bug report, ready for `run-manual-test`, as Markdown, Jira wiki markup or plain text |
 | 🤖 Agent | `device-runner` | Runs a confirmed test case on the device for `run-manual-test` (Appium), so screenshots and page source stay out of your conversation |
 | ⚡ Command | `/soma:setup [focus]` | Check your environment is ready and explain how to fix what is missing |
-| ⚡ Command | `/soma:artemis [folder]` | Install the optional Artemis engine for this project, asking before each step |
+| ⚡ Command | `/soma:artemis [folder or remove]` | Install the optional Artemis engine for this project, or remove it (`/soma:artemis remove`), asking before each step |
 | ⚡ Command | `/soma:device [avd or simulator name]` | Start an emulator or simulator and wait until it is ready |
 | ⚡ Command | `/soma:run-test [platform] [steps or path]` | Run a manual test case through Appium |
 | ⚡ Command | `/soma:bug [what you saw]` | Draft a bug report |
@@ -65,17 +45,18 @@ SOMA wraps the official [`appium-mcp`](https://github.com/appium/appium-mcp) ser
 
 - 🔌 `.mcp.json` launches `appium-mcp` through `scripts/start-appium-mcp.mjs`, which installs the version and dependency tree locked in `runtime/package-lock.json` with `npm ci --ignore-scripts` into the plugin's data folder on first start (about 370 MB; local embedded drivers by default)
 - 📱 `scripts/start-emulator.mjs`: used by `start-device` to start an emulator detached and watch it boot
+- 🌐 `scripts/har-summary.mjs`: used by `triage-failure` to list the failed and recent requests in a `.har` network log you share, or one request in detail, masking tokens, cookies, passwords, emails and card numbers before Claude sees them. SOMA does not capture traffic itself
 - ⚙️ `remote_server_url` setting: leave empty for local, or point it at a remote Appium/WebDriver server or device cloud. Only that exact URL is allowed, and only if it's `https://` (plain `http://` for localhost only) with no embedded credentials. When it's empty, all remote servers are blocked. The launcher reads this setting and `capabilities_file` from your user settings file (`~/.claude/settings.json`), where Claude Code saves them; settings saved at project or local scope, by managed policy or with `--settings` are not seen there, so install SOMA at user scope and set them in its settings dialog. In Cowork (the Claude desktop app), SOMA is tested with local devices only
-- 🔑 `capabilities_file` setting (optional): a `capabilities.json` read from disk by `appium-mcp`. Put device-cloud credentials here instead of in the URL or the chat. Only `check-setup` reads it, after you approve the command, to check that it exists and is valid JSON without printing it; the other skills are told never to open it. Claude's file tools could still read it, so keep it out of the project folder and out of version control
-- 🗺️ `app_map_dir` setting (optional): a folder where `explore-app` saves the locators it found per app and `run-manual-test` and `generate-test` reuse them to skip repeat lookups; `triage-failure` reads them only as evidence of a changed locator (Appium only). Empty means off. Maps hold element names and locators, never typed or on-screen user data. `/soma:setup app map` checks the folder exists and warns if it sits in a git repository without being ignored. Format and rules: [`backends/app-map.md`](backends/app-map.md)
-- 🧩 Engines: skills describe *what* to do; [`backends/`](backends/README.md) describes *how* each engine does it
+- 🔑 `capabilities_file` setting (optional): a `capabilities.json` read from disk by `appium-mcp`. Put device-cloud credentials here instead of in the URL or the chat. Only `check-setup` reads it, after you approve the command, to check that it exists and is valid JSON without printing it, and the launcher checks the same on start (plus that it is not inside a git repository and, on macOS and Linux, that its group and other permission bits are off; ACLs are not checked) and logs one `[soma]` line per problem, never the path or contents; the other skills are told never to open it. Claude's file tools could still read it, so keep it out of the project folder and out of version control
+- 🗺️ `app_map_dir` setting (optional): a folder where `explore-app` saves the locators it found per app and `run-manual-test` and `generate-test` reuse them to skip repeat lookups; `triage-failure` reads them only as evidence of a changed locator (Appium only). Empty means off. Maps hold element names and locators, never typed or on-screen user data. `/soma:setup app map` checks the folder exists and warns if it sits in a git repository without being ignored. Format and rules: [`backends/app-map.md`](https://github.com/Dor-bl/soma-plugin/blob/main/backends/app-map.md)
+- 🧩 Engines: skills describe *what* to do; [`backends/`](https://github.com/Dor-bl/soma-plugin/blob/main/backends/README.md) describes *how* each engine does it
 
 ## 🧩 Engines
 
 | Engine | Platforms | Setup | Used for |
 |--------|-----------|-------|----------|
-| [Appium](backends/appium.md) *(default)* | Android, iOS | Bundled | Everything |
-| [Google Artemis](backends/artemis.md) *(optional)* | Android | Install separately and register for this project only ([avoid the global installer](backends/artemis.md#install)); needs its own LLM API key | `explore-app` by default when installed; `run-manual-test` and `triage-failure` when you ask for it |
+| [Appium](https://github.com/Dor-bl/soma-plugin/blob/main/backends/appium.md) *(default)* | Android, iOS | Bundled | Everything |
+| [Google Artemis](https://github.com/Dor-bl/soma-plugin/blob/main/backends/artemis.md) *(optional)* | Android | Install separately and register for this project only ([avoid the global installer](https://github.com/Dor-bl/soma-plugin/blob/main/backends/artemis.md#install)); needs its own LLM API key | `explore-app` by default when installed; `run-manual-test` and `triage-failure` when you ask for it |
 
 Without Artemis installed, SOMA behaves exactly as before. Artemis is an autonomous agent: SOMA runs it one test step at a time and checks its trace, so it can't route around a bug and report a pass.
 
@@ -179,7 +160,7 @@ claude mcp add --scope local appium-mcp -- node "$PWD/scripts/start-appium-mcp.m
 
 This entry reads no plugin settings: only a `SOMA_REMOTE_SERVER_URL` exported in your shell allows a remote URL; without it, only local devices work. Do not edit `.mcp.json` to fix the error: `${CLAUDE_PLUGIN_ROOT}` is what makes the plugin work for users, and `check-plugin.mjs` requires its pinned `""` values and the `SOMA_SETTINGS_FROM` marker.
 
-The checks CI runs, and the conventions they enforce, are in [`AGENTS.md`](AGENTS.md).
+The checks CI runs, and the conventions they enforce, are in [`AGENTS.md`](https://github.com/Dor-bl/soma-plugin/blob/main/AGENTS.md).
 
 ## 📄 License
 

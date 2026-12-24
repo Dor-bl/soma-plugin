@@ -1,0 +1,74 @@
+// Checks the capabilities file the launcher hands to appium-mcp (CAPABILITIES_CONFIG).
+// appium-mcp ignores a missing or invalid file without a word, so the tester only sees a
+// device-cloud authentication error much later. The launcher logs this check's result
+// instead. The file can hold device-cloud keys: the result never carries its path, its
+// contents or an error message (JSON.parse messages quote the text around the error).
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+// True when a folder at or above the file's folder holds a `.git` entry (a folder, or a
+// file in a worktree or submodule). Only the file system is read: running git here would
+// load that repository's config, which can name commands to run. Both the path as written
+// and the file's real location are checked, so a symlinked folder cannot hide a repository.
+export function insideGitRepository(path, { exists = existsSync, realpath = realpathSync } = {}) {
+  if (gitAbove(dirname(resolve(path)), exists)) return true;
+  let real;
+  try {
+    real = realpath(path);
+  } catch {
+    return false;
+  }
+  return typeof real === 'string' && gitAbove(dirname(resolve(real)), exists);
+}
+
+function gitAbove(dir, exists) {
+  for (;;) {
+    try {
+      if (exists(join(dir, '.git'))) return true;
+    } catch {
+      return false;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
+// Returns a list of problems, each a fixed sentence; empty when the file looks usable.
+export function capabilitiesFileProblems(path, { platform = process.platform, stat = statSync, read = readFileSync, exists = existsSync, realpath = realpathSync } = {}) {
+  let info;
+  try {
+    info = stat(path);
+  } catch (err) {
+    return [err && err.code === 'ENOENT' ? 'capabilities file not found; appium-mcp will start without it' : 'capabilities file cannot be checked; appium-mcp may not be able to read it'];
+  }
+  if (!info.isFile()) return ['capabilities file setting does not point to a file; appium-mcp will start without it'];
+  const problems = [];
+  let text;
+  try {
+    text = read(path, 'utf8');
+  } catch {
+    problems.push('capabilities file cannot be read; appium-mcp will start without it');
+  }
+  if (text !== undefined) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      problems.push('capabilities file is not a valid JSON object; appium-mcp will start without it');
+    }
+  }
+  // Windows ACLs are not visible in the mode bits, so only POSIX permissions are checked.
+  if (platform !== 'win32' && (info.mode & 0o077) !== 0) {
+    problems.push('capabilities file can be accessed by other users of this machine; restrict it to your account (chmod 600) because it can hold device-cloud keys');
+  }
+  // Ignored or not, a file in a repository is one `git add -f` or one changed .gitignore away
+  // from being committed, and it sits where project tools look.
+  if (insideGitRepository(path, { exists, realpath })) {
+    problems.push('capabilities file is inside a git repository; move it out of every repository folder (for example to your home folder) so its device-cloud keys cannot be committed');
+  }
+  return problems;
+}
