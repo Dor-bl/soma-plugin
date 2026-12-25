@@ -1,0 +1,1 @@
+- **`bug-report` lists affected devices**: when the tester, or runs in the conversation, tried the case on more than one device or OS version, an optional field lists where it reproduced and where it did not, naming only combinations actually tried. (#175)
