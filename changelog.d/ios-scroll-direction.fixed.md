@@ -1,0 +1,1 @@
+- **iOS scrolling goes the right way.** With `appium-mcp` 2.1.4, scrolling an iOS element down now shows the rows below, as on Android, and a screen scroll moves the given distance instead of a full page. (#131)
