@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Reports how much text each skill and agent puts into context, for the token work in #55:
-// the description (in the skill listing of every session), the whole SKILL.md (loaded when the
-// skill runs, the "hot path") and the plugin Markdown files it points at with
+// Reports how much text each skill, command and agent puts into context, for the token work in
+// #55: the description (in the skill, command or agent listing of every session), the whole file
+// (loaded when it runs; for a skill, the "hot path") and the plugin Markdown files it points at with
 // ${CLAUDE_PLUGIN_ROOT}/ (read only when the skill says so). Sizes are UTF-8 bytes; "~tok" is
 // bytes / 4, a rough estimate, not a tokenizer count.
 //
@@ -70,6 +70,20 @@ export function withDelta(rows, baseRows) {
 
 export const overBudget = (rows, maxBytes) => rows.filter((r) => r.kind === 'skill' && !r.missing && r.bytes > maxBytes);
 
+// Skills, commands and agents each appear with their description in the listings Claude sees in
+// every session (a plugin command is listed next to the skill it hands off to), whether or not
+// it runs. Returns the bytes per kind present in `rows`, and their sum as `total`.
+export const LISTED_KINDS = ['skill', 'command', 'agent'];
+export function listingBytes(rows) {
+  const out = { total: 0 };
+  for (const r of rows) {
+    if (r.missing || !LISTED_KINDS.includes(r.kind)) continue;
+    out[r.kind] = (out[r.kind] ?? 0) + r.descriptionBytes;
+    out.total += r.descriptionBytes;
+  }
+  return out;
+}
+
 const fmtDelta = (d) => (d === null ? 'new' : d === 0 ? '0' : `${d > 0 ? '+' : ''}${d}`);
 
 export function formatTable(rows, { target = TARGET_BYTES, showDelta = false } = {}) {
@@ -87,28 +101,31 @@ export function formatTable(rows, { target = TARGET_BYTES, showDelta = false } =
   const line = (cells) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]))).join('  ').trimEnd();
   const skills = rows.filter((r) => r.kind === 'skill' && !r.missing);
   const total = skills.reduce((s, r) => s + r.bytes, 0);
-  const listing = skills.reduce((s, r) => s + r.descriptionBytes, 0);
+  const listing = listingBytes(rows);
+  const parts = LISTED_KINDS.filter((k) => listing[k] !== undefined).map((k) => `${k}s ${listing[k]}`);
   return [
     line(head),
     ...body.map(line),
     '',
-    `Skills: ${total} bytes (~${approxTokens(total)} tok) in all; descriptions in every session's listing: ${listing} bytes (~${approxTokens(listing)} tok).`,
+    `Skills: ${total} bytes (~${approxTokens(total)} tok) in all.`,
+    `Descriptions in every session's listing: ${listing.total} bytes (~${approxTokens(listing.total)} tok)${parts.length ? ` (${parts.join(', ')})` : ''}.`,
     `* over the ${target}-byte hot-path target (#55).`,
   ].join('\n');
 }
 
-// Skills and agents in the plugin folder, in a stable order.
+// Skills, commands and agents in the plugin folder, in a stable order.
 export function listEntries(root) {
   const skills = readdirSync(join(root, 'skills'), { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(join(root, 'skills', d.name, 'SKILL.md')))
     .map((d) => ({ kind: 'skill', name: d.name, path: `skills/${d.name}/SKILL.md` }));
-  const agents = existsSync(join(root, 'agents'))
-    ? readdirSync(join(root, 'agents'))
-        .filter((f) => f.endsWith('.md'))
-        .map((f) => ({ kind: 'agent', name: f.slice(0, -3), path: `agents/${f}` }))
-    : [];
+  const markdownIn = (dir, kind) =>
+    existsSync(join(root, dir))
+      ? readdirSync(join(root, dir))
+          .filter((f) => f.endsWith('.md'))
+          .map((f) => ({ kind, name: f.slice(0, -3), path: `${dir}/${f}` }))
+      : [];
   const byName = (a, b) => a.name.localeCompare(b.name);
-  return [...skills.sort(byName), ...agents.sort(byName)];
+  return [...skills.sort(byName), ...markdownIn('commands', 'command').sort(byName), ...markdownIn('agents', 'agent').sort(byName)];
 }
 
 export function parseArgs(argv) {
