@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for the benchmark's run parsing and summary (scripts/benchmark-stats.mjs).
 import assert from 'node:assert/strict';
-import { cleanGoal, consolePort, GOAL_MAX, measure, median, parseEvents, promptFor, redactHome, refereeOutcome, streamFileName, summarise, toMarkdown } from './benchmark-stats.mjs';
+import { cleanGoal, consolePort, deviceInfo, deviceLine, GOAL_MAX, measure, median, parseEvents, promptFor, redactHome, refereeOutcome, streamFileName, summarise, toMarkdown } from './benchmark-stats.mjs';
 
 const stream = [
   { type: 'system', subtype: 'init', model: 'claude-test' },
@@ -218,6 +218,44 @@ const tests = [
     assert.throws(() => cleanGoal(undefined), /empty/);
     assert.throws(() => cleanGoal('x'.repeat(GOAL_MAX + 1)), /over the/);
     assert.equal(cleanGoal('x'.repeat(GOAL_MAX)).length, GOAL_MAX);
+  }],
+  ['deviceInfo reads version, image and screen from adb output', () => {
+    const props = [
+      '[ro.boot.qemu.avd_name]: [Pixel_6_API_33]',
+      '[ro.build.fingerprint]: [google/sdk_gphone64_x86_64/emu64xa:13/TE1A.220922.034/10940250:userdebug/dev-keys]',
+      '[ro.build.version.release]: [13]',
+      '[ro.build.version.release_or_codename]: [13]',
+      '[ro.build.version.sdk]: [33]',
+      '[ro.product.cpu.abi]: [x86_64]',
+      '[ro.product.name]: [sdk_gphone64_x86_64]',
+      '[ro.product.name.extra]: [ignored]',
+    ].join('\r\n');
+    const info = deviceInfo({ props, size: 'Physical size: 1080x2400\r\n', density: 'Physical density: 420\r\n' });
+    assert.deepEqual(info, {
+      android: '13', api: 33, product: 'sdk_gphone64_x86_64',
+      fingerprint: 'google/sdk_gphone64_x86_64/emu64xa:13/TE1A.220922.034/10940250:userdebug/dev-keys',
+      abi: 'x86_64', avd: 'Pixel_6_API_33', screen: '1080x2400', dpi: 420,
+    });
+    assert.equal(deviceLine(info), 'Device: Android 13 (API 33), AVD Pixel_6_API_33, sdk_gphone64_x86_64, x86_64, 1080x2400 at 420 dpi');
+  }],
+  ['deviceInfo prefers a wm override and takes the older AVD property', () => {
+    const info = deviceInfo({
+      props: '[ro.kernel.qemu.avd_name]: [old_avd]\n[ro.build.version.sdk]: [28]',
+      size: 'Physical size: 1440x3120\nOverride size: 720x1560',
+      density: 'Physical density: 560\nOverride density: 280',
+    });
+    assert.equal(info.avd, 'old_avd');
+    assert.equal(info.screen, '720x1560');
+    assert.equal(info.dpi, 280);
+    assert.equal(deviceLine(info), 'Device: API 28, AVD old_avd, 720x1560 at 280 dpi');
+  }],
+  ['deviceInfo leaves missing or unreadable values null, never throws', () => {
+    const empty = { android: null, api: null, product: null, fingerprint: null, abi: null, avd: null, screen: null, dpi: null };
+    assert.deepEqual(deviceInfo(), empty);
+    assert.deepEqual(deviceInfo({ props: undefined, size: null, density: undefined }), empty);
+    assert.deepEqual(deviceInfo({ props: '[ro.build.version.sdk]: [abc]\n[ro.build.version.release]: []', size: 'error: no devices', density: 'Physical density: x' }), empty);
+    assert.equal(deviceLine(deviceInfo()), 'Device: unknown');
+    assert.equal(deviceLine(null), 'Device: unknown');
   }],
 ];
 
