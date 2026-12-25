@@ -1,0 +1,1 @@
+- **`generate-test` writes Robot Framework suites with AppiumLibrary**: it detects them in the repo, uses verified locators with strategy prefixes and explicit waits, and escapes device text so `${...}` cannot run. (#145)
