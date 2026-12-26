@@ -1,10 +1,10 @@
 // Tests the launcher's capabilities file check (capabilities-file.mjs): missing, unreadable,
-// invalid, over-shared and in-repository files are reported, and no message carries the path or contents.
+// invalid, flat (keys outside the platform sections), over-shared and in-repository files are reported, and no message carries the path or contents.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { capabilitiesFileProblems, insideGitRepository } from './capabilities-file.mjs';
+import { capabilitiesFileProblems, insideGitRepository, layoutProblems } from './capabilities-file.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'soma-caps-'));
 const secret = 'sk_live_SECRET123';
@@ -30,8 +30,28 @@ const leaks = (problems, path) => problems.some((p) => p.includes(path) || p.inc
 
 try {
   // A private, valid file has no problems
-  const good = file('good.json', JSON.stringify({ 'bstack:options': { accessKey: secret } }));
+  const good = file('good.json', JSON.stringify({ android: { 'bstack:options': { accessKey: secret } }, ios: {} }));
   assert.deepEqual(posix(good), []);
+  // An empty object, and each section alone, are fine too
+  for (const parsed of [{}, { android: {} }, { ios: { 'appium:udid': 'x' } }, { general: {} }]) {
+    assert.deepEqual(layoutProblems(parsed), [], JSON.stringify(parsed));
+  }
+
+  // A flat file is valid JSON, but appium-mcp reads only the platform sections, so its keys
+  // would be ignored without a word; so would keys next to a section
+  const flat = file('flat.json', JSON.stringify({ platformName: 'Android', 'bstack:options': { accessKey: secret } }));
+  assert.equal(posix(flat).length, 1);
+  assert.match(posix(flat)[0], /keys outside its "android", "ios" and "general" sections; appium-mcp ignores them/);
+  assert.equal(layoutProblems({ android: {}, [`${secret}:options`]: {} }).length, 1);
+  // Section names are case-sensitive in appium-mcp
+  assert.equal(layoutProblems({ Android: {} }).length, 1);
+  // A section that is not an object; only the fixed section name is quoted
+  const badSection = file('bad-section.json', JSON.stringify({ android: secret, ios: [] }));
+  assert.deepEqual(posix(badSection), [
+    'capabilities file\'s "android" section is not a JSON object; appium-mcp cannot use it',
+    'capabilities file\'s "ios" section is not a JSON object; appium-mcp cannot use it',
+  ]);
+  assert.match(layoutProblems({ general: null })[0], /"general" section is not a JSON object/);
 
   // Missing
   const missing = join(dir, 'missing.json');
@@ -94,10 +114,10 @@ try {
   assert.equal(insideGitRepository(good, { exists: () => { throw denied; } }), false);
 
   // No message names the file or quotes what is in it
-  for (const path of [good, missing, folder, broken, shared, inRepo]) assert.equal(leaks(posix(path), path), false, path);
+  for (const path of [good, missing, folder, broken, shared, inRepo, flat, badSection]) assert.equal(leaks(posix(path), path), false, path);
   assert.equal(leaks(noStat, good) || leaks(noRead, good), false);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('✔ the launcher reports a missing, invalid, shared or in-repository capabilities file without its path or contents');
+console.log('✔ the launcher reports a missing, invalid, misplaced-key, shared or in-repository capabilities file without its path or contents');
