@@ -34,6 +34,28 @@ function gitAbove(dir, exists) {
   }
 }
 
+// appium-mcp reads only these top-level sections and merges one of them into the session's
+// capabilities: `android` or `ios` for that platform, `general` for other remote drivers.
+export const SECTIONS = ['android', 'ios', 'general'];
+
+// Problems with the file's layout, for a parsed JSON object. A flat file such as
+// {"bstack:options": {...}} is valid JSON, but appium-mcp ignores every key in it, so the
+// device-cloud keys never reach the server. Only the fixed section names are ever quoted.
+export function layoutProblems(parsed) {
+  const problems = [];
+  if (Object.keys(parsed).some((key) => !SECTIONS.includes(key))) {
+    problems.push('capabilities file has keys outside its "android", "ios" and "general" sections; appium-mcp ignores them, so put each capability inside the section for its platform');
+  }
+  for (const key of SECTIONS) {
+    if (Object.hasOwn(parsed, key) && !isObject(parsed[key])) {
+      problems.push(`capabilities file's "${key}" section is not a JSON object; appium-mcp cannot use it`);
+    }
+  }
+  return problems;
+}
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
 // Returns a list of problems, each a fixed sentence; empty when the file looks usable.
 export function capabilitiesFileProblems(path, { platform = process.platform, stat = statSync, read = readFileSync, exists = existsSync, realpath = realpathSync } = {}) {
   let info;
@@ -57,8 +79,10 @@ export function capabilitiesFileProblems(path, { platform = process.platform, st
     } catch {
       parsed = undefined;
     }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    if (!isObject(parsed)) {
       problems.push('capabilities file is not a valid JSON object; appium-mcp will start without it');
+    } else {
+      problems.push(...layoutProblems(parsed));
     }
   }
   // Windows ACLs are not visible in the mode bits, so only POSIX permissions are checked.
