@@ -1,10 +1,10 @@
 // Tests the launcher's capabilities file check (capabilities-file.mjs): missing, unreadable,
-// invalid, flat (keys outside the platform sections), over-shared and in-repository files are reported, and no message carries the path or contents.
+// invalid, BOM or UTF-16, flat (keys outside the platform sections), over-shared and in-repository files are reported, and no message carries the path or contents.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { capabilitiesFileProblems, insideGitRepository, layoutProblems } from './capabilities-file.mjs';
+import { capabilitiesFileProblems, encodingProblem, insideGitRepository, layoutProblems } from './capabilities-file.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'soma-caps-'));
 const secret = 'sk_live_SECRET123';
@@ -52,6 +52,23 @@ try {
     'capabilities file\'s "ios" section is not a JSON object; appium-mcp cannot use it',
   ]);
   assert.match(layoutProblems({ general: null })[0], /"general" section is not a JSON object/);
+
+  // A UTF-8 byte order mark, or UTF-16 text (with or without its BOM): appium-mcp reads the
+  // file as UTF-8 and JSON.parse rejects it, so it gets its own message instead of "not valid JSON"
+  const body = JSON.stringify({ android: { 'bstack:options': { accessKey: secret } } });
+  const bomMessage = 'capabilities file starts with a byte order mark (BOM); appium-mcp cannot parse it and will start without it, so save it as UTF-8 without BOM';
+  const utf16Message = 'capabilities file looks like UTF-16 text; appium-mcp reads it as UTF-8 and will start without it, so save it as UTF-8';
+  const bom = file('bom.json', `\uFEFF${body}`);
+  assert.throws(() => JSON.parse(readFileSync(bom, 'utf8')), SyntaxError, 'Node keeps the BOM, so appium-mcp cannot parse it');
+  assert.deepEqual(posix(bom), [bomMessage]);
+  const utf16le = file('utf16le.json', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(body, 'utf16le')]));
+  const utf16noBom = file('utf16-nobom.json', Buffer.from(body, 'utf16le'));
+  const utf16be = file('utf16be.json', Buffer.from(`\uFEFF${body}`, 'utf16le').swap16());
+  for (const path of [utf16le, utf16noBom, utf16be]) assert.deepEqual(posix(path), [utf16Message], path);
+  // Plain UTF-8 with non-ASCII text, and a BOM-like character later in the file, are fine
+  assert.equal(encodingProblem(JSON.stringify({ android: { 'appium:deviceName': 'Pixel – ß ✓', note: '\uFEFF' } })), null);
+  // The encoding problem replaces the JSON one and adds to the others
+  assert.equal(posix(file('bom-shared.json', `\uFEFF${body}`, 0o644)).length, 2);
 
   // Missing
   const missing = join(dir, 'missing.json');
@@ -114,10 +131,10 @@ try {
   assert.equal(insideGitRepository(good, { exists: () => { throw denied; } }), false);
 
   // No message names the file or quotes what is in it
-  for (const path of [good, missing, folder, broken, shared, inRepo, flat, badSection]) assert.equal(leaks(posix(path), path), false, path);
+  for (const path of [good, missing, folder, broken, shared, inRepo, flat, badSection, bom, utf16le]) assert.equal(leaks(posix(path), path), false, path);
   assert.equal(leaks(noStat, good) || leaks(noRead, good), false);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('✔ the launcher reports a missing, invalid, misplaced-key, shared or in-repository capabilities file without its path or contents');
+console.log('✔ the launcher reports a missing, invalid, BOM or UTF-16, misplaced-key, shared or in-repository capabilities file without its path or contents');

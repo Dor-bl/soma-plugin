@@ -54,6 +54,21 @@ export function layoutProblems(parsed) {
   return problems;
 }
 
+// appium-mcp reads the file as UTF-8 and hands it to JSON.parse, which rejects a byte order
+// mark and the NUL bytes of UTF-16 text, so it starts without the file. Windows editors and
+// PowerShell write both (`Set-Content -Encoding UTF8` in Windows PowerShell adds a BOM, and
+// its `>` writes UTF-16), and the generic "not valid JSON" message would send the tester
+// looking for a syntax error that is not there. Returns a fixed sentence, or null.
+export function encodingProblem(text) {
+  if (text.includes('\u0000')) {
+    return 'capabilities file looks like UTF-16 text; appium-mcp reads it as UTF-8 and will start without it, so save it as UTF-8';
+  }
+  if (text.startsWith('\uFEFF')) {
+    return 'capabilities file starts with a byte order mark (BOM); appium-mcp cannot parse it and will start without it, so save it as UTF-8 without BOM';
+  }
+  return null;
+}
+
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // Returns a list of problems, each a fixed sentence; empty when the file looks usable.
@@ -72,7 +87,10 @@ export function capabilitiesFileProblems(path, { platform = process.platform, st
   } catch {
     problems.push('capabilities file cannot be read; appium-mcp will start without it');
   }
-  if (text !== undefined) {
+  const encoding = text === undefined ? null : encodingProblem(text);
+  if (encoding) {
+    problems.push(encoding);
+  } else if (text !== undefined) {
     let parsed;
     try {
       parsed = JSON.parse(text);
