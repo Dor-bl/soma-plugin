@@ -1,0 +1,1 @@
+- **`/soma:setup` reports saved screenshots and page sources**: how many have built up in the data folder, their size and the oldest date, so you can delete the ones you no longer need. (#PR)
