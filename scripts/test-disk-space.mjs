@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +83,17 @@ try {
   assert.ok(!line.includes('secret-name'), 'file names are never printed');
   assert.match(savedLine({ files: 1, bytes: 5 * 1024 ** 2, oldestMs: old.getTime() }, data), /^SAVED: 1 screenshot and page source file \(5\.0 MB,/);
   assert.match(savedLine({ files: 9, bytes: 2 * 1024 ** 3, oldestMs: old.getTime() }, data), /\(2\.0 GB,/);
+  // An unreadable or vanished subfolder skips only itself: the readable files beside it still count
+  const failingSub = join(data, 'screenshots', 'run-1');
+  const partial = savedFiles(data, {
+    readdir: (dir, options) => {
+      if (dir === failingSub) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      return readdirSync(dir, options);
+    },
+  });
+  assert.equal(partial.files, 2, 'files beside the failing subfolder are still counted');
+  assert.equal(partial.bytes, 1500);
+  assert.equal(partial.oldestMs, old.getTime());
   // A folder that cannot be read counts as empty rather than failing the report
   assert.deepEqual(savedFiles(data, { lstat: () => { throw new Error('EACCES'); } }), { files: 0, bytes: 0, oldestMs: null });
   const withSaved = spawnSync(process.execPath, [fileURLToPath(new URL('./disk-space.mjs', import.meta.url)), data], { encoding: 'utf8', timeout: 30_000 });

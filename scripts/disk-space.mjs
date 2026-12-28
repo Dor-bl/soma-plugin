@@ -44,30 +44,46 @@ export const SAVED_FOLDERS = ['screenshots', 'page-sources'];
 
 // { files, bytes, oldestMs } for the regular files in those folders, subfolders included.
 // Symbolic links are neither counted nor followed, and a folder that is missing or cannot
-// be read counts as empty: this is a report, not a check that can fail.
+// be read counts as empty: this is a report, not a check that can fail. Each folder is
+// read on its own, so one unreadable or vanished subfolder skips only itself, not the
+// readable files beside it.
 export function savedFiles(dataDir, { readdir = readdirSync, lstat = lstatSync } = {}) {
   const total = { files: 0, bytes: 0, oldestMs: null };
   for (const folder of SAVED_FOLDERS) {
     const root = join(dataDir, folder);
-    let entries;
     try {
       if (!lstat(root).isDirectory()) continue;
-      entries = readdir(root, { withFileTypes: true, recursive: true });
     } catch {
       continue;
     }
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      let stats;
+    const pending = [root];
+    while (pending.length) {
+      const dir = pending.pop();
+      let entries;
       try {
-        stats = lstat(join(entry.parentPath ?? entry.path ?? root, entry.name));
+        entries = readdir(dir, { withFileTypes: true });
       } catch {
         continue;
       }
-      if (!stats.isFile()) continue;
-      total.files += 1;
-      total.bytes += stats.size;
-      if (total.oldestMs === null || stats.mtimeMs < total.oldestMs) total.oldestMs = stats.mtimeMs;
+      for (const entry of entries) {
+        const path = join(dir, entry.name);
+        // A Dirent for a symbolic link is neither a file nor a directory, so links are skipped
+        if (entry.isDirectory()) {
+          pending.push(path);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        let stats;
+        try {
+          stats = lstat(path);
+        } catch {
+          continue;
+        }
+        if (!stats.isFile()) continue;
+        total.files += 1;
+        total.bytes += stats.size;
+        if (total.oldestMs === null || stats.mtimeMs < total.oldestMs) total.oldestMs = stats.mtimeMs;
+      }
     }
   }
   return total;
