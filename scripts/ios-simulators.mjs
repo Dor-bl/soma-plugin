@@ -28,10 +28,12 @@ export function iosVersion(runtime) {
   return m ? m.slice(1).filter(Boolean).join('.') : undefined;
 }
 
-// Printable characters only, without quotes or backslashes, at most 64; empty becomes `unknown`
+// Printable characters only (any script, so 测试 and Тест stay distinct), without control or
+// format characters (bidi overrides included), line breaks, quotes or backslashes; at most 64
+// characters, cut on a character boundary; empty becomes `unknown`
 export function cleanName(name) {
-  const clean = String(name ?? '').replace(/[^\x20-\x7E\u00A0-\u024F\u2010-\u2027]/gu, '').replace(/["\\]/g, '').trim().slice(0, 64);
-  return clean || 'unknown';
+  const clean = String(name ?? '').replace(/[\p{C}\p{Zl}\p{Zp}"\\]/gu, '').trim();
+  return Array.from(clean).slice(0, 64).join('').trim() || 'unknown';
 }
 
 // Compares dotted versions numerically: 18.10 is newer than 18.9

@@ -18,6 +18,16 @@ assert.equal(cleanName('iPad Pro 13-inch (M4)'), 'iPad Pro 13-inch (M4)');
 assert.equal(cleanName('My "test"\nphone\\'), 'My testphone');
 assert.equal(cleanName('\u0007'), 'unknown');
 assert.equal(cleanName('x'.repeat(100)).length, 64);
+// Non-Latin names are kept, so simulators named in other scripts stay distinct
+assert.equal(cleanName('测试'), '测试');
+assert.equal(cleanName('開発 iPhone'), '開発 iPhone');
+assert.equal(cleanName('Тест'), 'Тест');
+assert.notEqual(cleanName('测试'), cleanName('开发'));
+// Bidi overrides, zero-width and line-separator characters are dropped
+assert.equal(cleanName('a\u202Eb\u200Bc\u2028d'), 'abcd');
+// The 64-character cut never splits a character in two
+assert.equal(Array.from(cleanName('😀'.repeat(100))).length, 64);
+assert.equal(cleanName('😀'.repeat(100)), '😀'.repeat(64));
 
 // Versions compare numerically and match on whole components
 assert.ok(compareVersions('18.10', '18.9') > 0);
