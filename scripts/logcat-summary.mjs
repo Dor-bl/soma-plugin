@@ -98,7 +98,7 @@ function block(lines, start, stop = () => false) {
   for (let i = start + 1; i < end && out.length < BLOCK_LINES; i++) {
     const line = lines[i];
     if (line.pid !== pid || line.tag !== tag) continue;
-    if (stop(line.msg)) break;
+    if (stop(line.msg, line)) break;
     out.push(line);
   }
   return out;
@@ -132,7 +132,9 @@ function javaCrash(lines, i) {
 
 function anr(lines, i) {
   const head = lines[i];
-  const body = block(lines, i, (msg) => /^ANR in /.test(msg)).slice(0, 40);
+  // The ANR report is one log call, so its lines share the head's timestamp; a later
+  // ActivityManager line is not part of it and stays in the error table
+  const body = block(lines, i, (msg, line) => /^ANR in /.test(msg) || Boolean(head.time && line.time !== head.time)).slice(0, 40);
   const m = /^ANR in\s+(\S+)(?:\s+\((.*)\))?/.exec(head.msg);
   const pid = body.map((l) => /^PID:\s*(\d+)/.exec(l.msg)).find(Boolean);
   const reason = body.find((l) => /^Reason:/.test(l.msg));

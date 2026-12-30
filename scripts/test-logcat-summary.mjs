@@ -143,6 +143,16 @@ assert.equal(cut.sections[0].title, 'java.lang.IllegalStateException: boom');
 assert.equal(cut.sections[0].frames.length, 1);
 assert.match(summary(interleaved, { pkg: 'com.example.shop' }), /Found: 1 Java crash/);
 
+// An ActivityManager error logged after the ANR report is not swallowed by it
+const afterAnr = parseLog([
+  '12-30 09:00:00.000  1000  1100 E ActivityManager: ANR in com.example.shop (com.example.shop/.MainActivity)',
+  '12-30 09:00:00.000  1000  1100 E ActivityManager: Reason: Input dispatching timed out',
+  '12-30 09:00:00.500  1000  1200 I WindowManager: interleaved',
+  '12-30 09:00:01.000  1000  1100 E ActivityManager: Unable to bind service later',
+].join('\n'));
+assert.equal(findEvents(afterAnr).events[0].sections[0].title, 'Reason: Input dispatching timed out');
+assert.match(summary(afterAnr, {}), /\| ActivityManager \| 1 \| 12-30 09:00:01\.000 \(line 4\) \| Unable to bind service later \|/);
+
 // A reused pid: errors and crashes go to the app that had the pid at that line, and a
 // tombstone pairs only with the libc line before it
 const reused = parseLog([
