@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,11 @@ assert.equal(maskLine('at com.example.auth.SessionManager.refresh(SessionManager
 assert.equal(maskLine('AuthInterceptor: retry 2'), 'AuthInterceptor: retry 2');
 assert.equal(maskLine('java.lang.IllegalStateException: Fragment not attached'), 'java.lang.IllegalStateException: Fragment not attached');
 assert.equal(maskLine('session expired, code 401'), 'session expired, code 401');
+// Quoted values are masked whole, spaces included
+assert.equal(maskLine('login password="opaque secret" user=bob'), 'login password="[REDACTED]" user=bob');
+assert.equal(maskLine("login password='opaque secret'"), "login password='[REDACTED]'");
+assert.equal(maskLine('{"password": "two words here", "status": "ok"}'), '{"password": "[REDACTED]", "status": "ok"}');
+assert.equal(maskLine('{"note": "x password=hunter2"}'), '{"note": "x password=[REDACTED]"}');
 
 // Hostile input cannot make the patterns backtrack for long
 const started = Date.now();
@@ -124,6 +129,42 @@ assert.match(none, /Found: 0 Java crashes, 0 ANRs, 0 native crashes\./);
 assert.match(none, /no process start, crash or death line names it/);
 assert.match(summary([], {}), /No log lines recognized/);
 
+// Another thread of the crashing app logging between the crash lines does not cut it
+const interleaved = parseLog([
+  '12-30 07:00:00.000  4321  4321 E AndroidRuntime: FATAL EXCEPTION: main',
+  '12-30 07:00:00.001  4321  4400 W OkHttp  : still logging on another thread',
+  '12-30 07:00:00.002  4321  4321 E AndroidRuntime: Process: com.example.shop, PID: 4321',
+  '12-30 07:00:00.003  4321  4321 E AndroidRuntime: java.lang.IllegalStateException: boom',
+  '12-30 07:00:00.004  4321  4321 E AndroidRuntime: \tat com.example.shop.A.run(A.kt:1)',
+].join('\n'));
+const [cut] = findEvents(interleaved).events;
+assert.equal(cut.process, 'com.example.shop');
+assert.equal(cut.sections[0].title, 'java.lang.IllegalStateException: boom');
+assert.equal(cut.sections[0].frames.length, 1);
+assert.match(summary(interleaved, { pkg: 'com.example.shop' }), /Found: 1 Java crash/);
+
+// A reused pid: errors and crashes go to the app that had the pid at that line, and a
+// tombstone pairs only with the libc line before it
+const reused = parseLog([
+  '12-30 08:00:00.000  1000  1100 I ActivityManager: Start proc 3000:com.example.shop/u0a1 for activity',
+  '12-30 08:00:01.000  3000  3000 E ShopTag : shop error',
+  '12-30 08:00:02.000  3000  3000 F libc    : Fatal signal 11 (SIGSEGV), code 1 in tid 3000 (main), pid 3000 (com.example.shop)',
+  '12-30 08:00:02.100  6000  6000 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***',
+  '12-30 08:00:02.100  6000  6000 F DEBUG   : pid: 3000, tid: 3000, name: main  >>> com.example.shop <<<',
+  '12-30 08:00:02.100  6000  6000 F DEBUG   : signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0',
+  '12-30 08:00:03.000  1000  1100 I ActivityManager: Process com.example.shop (pid 3000) has died: fg TOP',
+  '12-30 08:10:00.000  1000  1100 I ActivityManager: Start proc 3000:com.other/u0a2 for service',
+  '12-30 08:10:01.000  3000  3000 E OtherTag: other error',
+  '12-30 08:10:02.000  3000  3000 F libc    : Fatal signal 6 (SIGABRT), code -1 in tid 3000 (main), pid 3000 (com.other)',
+].join('\n'));
+const reusedEvents = findEvents(reused).events;
+assert.deepEqual(reusedEvents.map((e) => `${e.line.tag}:${e.process}`), ['DEBUG:com.example.shop', 'libc:com.other']);
+const shopReused = summary(reused, { pkg: 'com.example.shop' });
+assert.match(shopReused, /Found: 0 Java crashes, 0 ANRs, 1 native crash\./);
+assert.match(shopReused, /\| ShopTag \| 1 \|/);
+assert.ok(!shopReused.includes('OtherTag'), 'errors after the pid was reused are not the app\'s');
+assert.match(summary(reused, { pkg: 'com.other' }), /Found: 0 Java crashes, 0 ANRs, 1 native crash\./);
+
 // Decoding: UTF-16LE with BOM (PowerShell redirect), UTF-16BE, UTF-8 BOM
 const sample = '12-30 06:41:10.512  4321  4321 E Tag: hi';
 assert.equal(decodeLog(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(sample, 'utf16le')])), sample);
@@ -158,6 +199,13 @@ try {
   const missing = spawnSync(process.execPath, [script, join(dir, 'missing.txt')], { encoding: 'utf8' });
   assert.equal(missing.status, 1);
   assert.equal(missing.stdout.trim(), 'ERROR: file not found');
+  // Other filesystem errors print a fixed message too, never the path
+  const folder = join(dir, 'secret-folder.log');
+  mkdirSync(folder);
+  const isDir = spawnSync(process.execPath, [script, folder], { encoding: 'utf8' });
+  assert.equal(isDir.status, 1);
+  assert.equal(isDir.stdout.trim(), 'ERROR: the path is a folder, not a file');
+  assert.ok(!isDir.stdout.includes('secret-folder'));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

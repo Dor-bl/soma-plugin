@@ -21,6 +21,9 @@ export const MAX_BYTES = 50 * 1024 ** 2;
 export const EXTENSIONS = ['.txt', '.log', '.logcat'];
 const MAX_EVENTS = 20;
 const BLOCK_LINES = 400;
+// Lines scanned past an event's first line while collecting it, so many crashes in a long
+// capture do not each rescan the rest of the file
+const SCAN_LINES = 4000;
 const LINE_CHARS = 300;
 const MASK = '[REDACTED]';
 
@@ -39,14 +42,18 @@ export function maskLine(text) {
     .replace(/\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s"'<>]{1,2048}/gi, (url) => maskUrl(url)));
 }
 
-// A value that is not masked is scanned again, so "login: password=x" still masks x
-const PAIR = /([A-Za-z_][\w.-]{0,63})(\s{0,3}=\s{0,3}|"\s{0,3}:\s{0,3}"?|:\s{1,3})((?:(?:Bearer|Basic)\s+)?(?:\[REDACTED\]|[^\s,;&"'}\])]{1,2048}))/g;
+// A value that is not masked is scanned again, so "login: password=x" still masks x.
+// A quoted value (password="a b", "password": "a b") is matched whole, spaces included,
+// before an unquoted one.
+const PAIR = /([A-Za-z_][\w.-]{0,63})(\s{0,3}=\s{0,3}|"\s{0,3}:\s{0,3}|:\s{1,3})("(?:[^"\\\n]|\\.){0,2048}"|'(?:[^'\\\n]|\\.){0,2048}'|(?:(?:Bearer|Basic)\s+)?(?:\[REDACTED\]|[^\s,;&"'}\])]{1,2048}))/g;
 function maskPairs(text) {
   return text.replace(PAIR, (whole, key, sep, value) => {
-    if (value === MASK) return whole;
+    const quote = /^["']/.test(value) ? value[0] : '';
+    const inner = quote ? value.slice(1, -1) : value;
+    if (inner === MASK) return whole;
     const camel = /^:/.test(sep) && /[a-z][A-Z]/.test(key);
-    if (camel || !isLogSensitiveKey(key)) return `${key}${sep}${maskPairs(value)}`;
-    return `${key}${sep}${MASK}`;
+    if (camel || !isLogSensitiveKey(key)) return `${key}${sep}${quote}${maskPairs(inner)}${quote}`;
+    return `${key}${sep}${quote}${MASK}${quote}`;
   });
 }
 
@@ -80,15 +87,18 @@ export function parseLog(text) {
   return text.split(/\r?\n/).map((raw, i) => parseLine(raw, i + 1)).filter(Boolean);
 }
 
-// Lines after index `start` with the same tag and pid, up to `stop` (a line from that
-// pid with another tag, or a message for which stop() is true)
+// Lines after index `start` with the same tag and pid, up to a message for which stop()
+// is true. Lines from other processes or with another tag are skipped, not treated as the
+// end: other threads of the crashing app keep logging while it writes its stack. The scan
+// stops SCAN_LINES lines after `start` or once BLOCK_LINES lines are collected.
 function block(lines, start, stop = () => false) {
   const { tag, pid } = lines[start];
   const out = [];
-  for (let i = start + 1; i < lines.length && out.length < BLOCK_LINES; i++) {
+  const end = Math.min(lines.length, start + 1 + SCAN_LINES);
+  for (let i = start + 1; i < end && out.length < BLOCK_LINES; i++) {
     const line = lines[i];
-    if (line.pid !== pid) continue;
-    if (line.tag !== tag || stop(line.msg)) break;
+    if (line.pid !== pid || line.tag !== tag) continue;
+    if (stop(line.msg)) break;
     out.push(line);
   }
   return out;
@@ -169,12 +179,48 @@ function fatalSignal(line) {
   };
 }
 
-// Crashes, ANRs, process deaths and a pid -> process name map
+// Process lifetimes per pid, so a pid Android reuses in a long capture is not mixed up
+// with the app that had it before. A "Start proc" line begins a lifetime and a death line
+// ends one; crash lines that name their process are hints within one.
+function lifetimeIndex() {
+  const marks = new Map();
+  const add = (pid, n, name, kind) => {
+    if (!marks.has(pid)) marks.set(pid, []);
+    marks.get(pid).push({ n, name, kind });
+  };
+  const sorted = new Map();
+  // The process name for `pid` at line `n`, or undefined when no line says
+  const nameAt = (pid, n) => {
+    if (!sorted.has(pid)) sorted.set(pid, (marks.get(pid) ?? []).slice().sort((x, y) => x.n - y.n));
+    const list = sorted.get(pid);
+    let begin;
+    let hint;
+    for (const mark of list) {
+      if (mark.n > n || (mark.n === n && mark.kind === 'death')) break;
+      if (mark.kind === 'start') { begin = mark; hint = undefined; }
+      else if (mark.kind === 'death') { begin = undefined; hint = undefined; }
+      else hint = mark;
+    }
+    if (begin) return begin.name;
+    if (hint) return hint.name;
+    // Lifetime with no start line in the log: the next hint or its death line names it
+    for (const mark of list) {
+      if (mark.n < n) continue;
+      return mark.kind === 'start' ? undefined : mark.name;
+    }
+    return undefined;
+  };
+  return { add, nameAt };
+}
+
+// Crashes, ANRs, process deaths, a pid -> process name map (latest name per pid) and
+// nameAt(pid, line number), which follows process lifetimes
 export function findEvents(lines) {
   const events = [];
   const deaths = [];
   const procs = new Map();
   const used = new Set();
+  const lifetimes = lifetimeIndex();
   for (let i = 0; i < lines.length; i++) {
     const { tag, msg } = lines[i];
     let start;
@@ -182,20 +228,36 @@ export function findEvents(lines) {
     else if (tag === 'ActivityManager' && /^ANR in /.test(msg)) events.push(anr(lines, i));
     else if (tag === 'DEBUG' && /^\*\*\* \*\*\* \*\*\*/.test(msg)) events.push(nativeCrash(lines, i));
     else if (tag === 'libc' && /Fatal signal/.test(msg)) events.push(fatalSignal(lines[i]));
-    else if ((start = /Start proc\s+(\d+):([^/\s]+)/.exec(msg))) procs.set(Number(start[1]), start[2]);
-    else if ((start = /^Process\s+(\S+)\s+\(pid\s+(\d+)\)\s+has died/.exec(msg))) {
+    else if ((start = /Start proc\s+(\d+):([^/\s]+)/.exec(msg))) {
+      procs.set(Number(start[1]), start[2]);
+      lifetimes.add(Number(start[1]), lines[i].n, start[2], 'start');
+    } else if ((start = /^Process\s+(\S+)\s+\(pid\s+(\d+)\)\s+has died/.exec(msg))) {
       deaths.push({ line: lines[i], process: start[1], pid: Number(start[2]) });
       procs.set(Number(start[2]), start[1]);
+      lifetimes.add(Number(start[2]), lines[i].n, start[1], 'death');
     }
   }
   for (const event of events) {
-    if (event.pid && event.process) procs.set(event.pid, event.process);
+    if (event.pid && event.process) {
+      procs.set(event.pid, event.process);
+      lifetimes.add(event.pid, event.line.n, event.process, 'hint');
+    }
     for (const line of event.used) used.add(line.n);
   }
-  // A libc line is dropped when a tombstone for the same pid follows it
-  const tombstoned = new Set(events.filter((e) => e.kind === 'Native crash' && e.line.tag === 'DEBUG').map((e) => e.pid));
-  const kept = events.filter((e) => !(e.line.tag === 'libc' && tombstoned.has(e.pid)));
-  return { events: kept, deaths, procs, used };
+  // A libc line is dropped only when the next tombstone for its pid pairs with it; a later
+  // crash of a reused pid whose tombstone is missing is kept
+  const pending = new Map();
+  const paired = new Set();
+  for (const event of events) {
+    if (event.kind !== 'Native crash' || !event.pid) continue;
+    if (event.line.tag === 'libc') pending.set(event.pid, event);
+    else if (pending.has(event.pid)) {
+      paired.add(pending.get(event.pid));
+      pending.delete(event.pid);
+    }
+  }
+  const kept = events.filter((e) => !paired.has(e));
+  return { events: kept, deaths, procs, used, nameAt: lifetimes.nameAt };
 }
 
 const cut = (text, max = LINE_CHARS) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -223,10 +285,15 @@ function eventLines(event, number, frames) {
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : word.endsWith('sh') ? 'es' : 's'}`;
 
 export function summary(lines, { pkg, frames = 8, totalLines } = {}) {
-  const { events, deaths, procs, used } = findEvents(lines);
-  const pids = pkg ? new Set([...procs].filter(([, name]) => name === pkg || name.startsWith(`${pkg}:`)).map(([pid]) => pid)) : null;
-  const mine = (pid, name) => !pids || pids.has(pid) || name === pkg || Boolean(name?.startsWith(`${pkg}:`));
-  const shownEvents = events.filter((e) => mine(e.pid, e.process));
+  const { events, deaths, procs, used, nameAt } = findEvents(lines);
+  const isPkg = (name) => name === pkg || Boolean(name?.startsWith(`${pkg}:`));
+  const pids = pkg ? new Set([...procs].filter(([, name]) => isPkg(name)).map(([pid]) => pid)) : null;
+  // A line or event is the app's when it names the app, or when its pid belonged to the
+  // app at that line (not merely at some point in the capture)
+  const mine = (pid, name, n) => !pkg || isPkg(name) || (pid !== undefined && isPkg(nameAt(pid, n)));
+  // Pids the app ever had, including names known only from lifetimes
+  if (pids) for (const line of lines) if (!pids.has(line.pid) && isPkg(nameAt(line.pid, line.n))) pids.add(line.pid);
+  const shownEvents = events.filter((e) => mine(e.pid, e.process, e.line.n));
   const count = (kind) => shownEvents.filter((e) => e.kind === kind).length;
 
   const head = [`Logcat: ${totalLines ?? lines.length} lines, ${lines.length} parsed as log lines.`];
@@ -246,7 +313,7 @@ export function summary(lines, { pkg, frames = 8, totalLines } = {}) {
   listed.forEach((event, i) => out.push(...eventLines(event, shownEvents.length - listed.length + i + 1, frames)));
 
   if (pkg) {
-    const died = deaths.filter((d) => mine(d.pid, d.process));
+    const died = deaths.filter((d) => mine(d.pid, d.process, d.line.n));
     if (died.length) {
       out.push('', '## Process deaths');
       for (const d of died.slice(-MAX_EVENTS)) out.push(`- ${at(d.line)}: ${show(d.line.msg)}`);
@@ -260,7 +327,7 @@ export function summary(lines, { pkg, frames = 8, totalLines } = {}) {
   const byTag = new Map();
   for (const line of lines) {
     if (!/[EFA]/.test(line.level) || used.has(line.n)) continue;
-    if (filterPids && !filterPids.has(line.pid)) continue;
+    if (filterPids && !isPkg(nameAt(line.pid, line.n))) continue;
     const entry = byTag.get(line.tag) ?? { count: 0, first: line };
     entry.count++;
     byTag.set(line.tag, entry);
@@ -286,6 +353,20 @@ export function readLog(path) {
   if (size > MAX_BYTES) throw new Error(`file is ${(size / 1024 ** 2).toFixed(0)} MB; the limit is ${MAX_BYTES / 1024 ** 2} MB`);
   const text = decodeLog(readFileSync(path));
   return { lines: parseLog(text), totalLines: text.split(/\r?\n/).length };
+}
+
+// Filesystem errors carry the path in err.message, so they get fixed messages instead
+const FS_ERRORS = {
+  ENOENT: 'file not found',
+  ENOTDIR: 'file not found',
+  EACCES: 'file cannot be read (permission denied)',
+  EPERM: 'file cannot be read (permission denied)',
+  EISDIR: 'the path is a folder, not a file',
+  ELOOP: 'file cannot be read (too many symbolic links)',
+};
+export function errorMessage(err) {
+  if (err?.code) return FS_ERRORS[err.code] ?? `file cannot be read (${err.code})`;
+  return err?.message ?? String(err);
 }
 
 export function parseArgs(argv) {
@@ -323,7 +404,7 @@ if (isMain()) {
     const { lines, totalLines } = readLog(options.file);
     console.log(summary(lines, { ...options, totalLines }));
   } catch (err) {
-    console.log(`ERROR: ${err.code === 'ENOENT' ? 'file not found' : err.message}`);
+    console.log(`ERROR: ${errorMessage(err)}`);
     process.exit(1);
   }
 }
