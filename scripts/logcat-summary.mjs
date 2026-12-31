@@ -36,25 +36,65 @@ const isLogSensitiveKey = (key) => {
 
 // One line of log text with URLs, sensitive key=value pairs and value patterns masked.
 // A `key: value` pair counts only when the key is not a CamelCase class name, so
-// "AuthInterceptor: retry" and "SessionManager.java:42" stay readable.
+// "AuthInterceptor: retry" and "SessionManager.java:42" stay readable. A field name
+// (lowerCamel, "authToken: x") or a class-style key whose last word names a secret
+// ("AuthToken: x", "SessionId: x") still counts.
 export function maskLine(text) {
   return maskPairs(maskText(String(text))
-    .replace(/\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s"'<>]{1,2048}/gi, (url) => maskUrl(url)));
+    .replace(/\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s"'<>]+/gi, (url) => maskUrl(url)));
+}
+
+const SECRET_WORD = /^(?:token|key|password|passwd|pwd|secret|cookie|otp|nonce|signature|credentials?|cvv|cvc|ssn|iban|id)$/i;
+// "AuthInterceptor" or "TokenRefresher": a class name, not a field holding a secret
+function isClassName(key) {
+  const last = String(key).split('.').pop();
+  if (!/^[A-Z]/.test(last) || !/[a-z][A-Z]/.test(last)) return false;
+  return !SECRET_WORD.test(/[A-Z][a-z0-9]*$/.exec(last)?.[0] ?? '');
 }
 
 // A value that is not masked is scanned again, so "login: password=x" still masks x.
 // A quoted value (password="a b", "password": "a b") is matched whole, spaces included,
-// before an unquoted one.
-const PAIR = /([A-Za-z_][\w.-]{0,63})(\s{0,3}=\s{0,3}|"\s{0,3}:\s{0,3}|:\s{1,3})("(?:[^"\\\n]|\\.){0,2048}"|'(?:[^'\\\n]|\\.){0,2048}'|(?:(?:Bearer|Basic)\s+)?(?:\[REDACTED\]|[^\s,;&"'}\])]{1,2048}))/g;
+// before an unquoted one. Only a key and its separator are matched first; the value is
+// matched only under a sensitive key, and scanning goes on inside any other value, so
+// the work stays linear however long or nested the line is. An unquoted value has no
+// length cap, so a long secret is masked whole. A quoted value is matched up to
+// QUOTED_CHARS (a logcat message holds about 4000 bytes); a longer or unclosed one is
+// masked up to its first delimiter instead.
+const QUOTED_CHARS = 8192;
+const KEY_SEP = /([A-Za-z_][\w.-]{0,63})(\s{0,3}=\s{0,3}|"\s{0,3}:\s{0,3}|:\s{1,3})/g;
+const VALUE = new RegExp(String.raw`"(?:[^"\\\n]|\\.){0,${QUOTED_CHARS}}"|'(?:[^'\\\n]|\\.){0,${QUOTED_CHARS}}'|(?:(?:Bearer|Basic)\s+)?(?:\[REDACTED\]|[^\s,;&"'}\])]+)`, 'y');
+const OPEN_QUOTED = /["'][^\s,;&"'}\])]*/y;
 function maskPairs(text) {
-  return text.replace(PAIR, (whole, key, sep, value) => {
-    const quote = /^["']/.test(value) ? value[0] : '';
-    const inner = quote ? value.slice(1, -1) : value;
-    if (inner === MASK) return whole;
-    const camel = /^:/.test(sep) && /[a-z][A-Z]/.test(key);
-    if (camel || !isLogSensitiveKey(key)) return `${key}${sep}${quote}${maskPairs(inner)}${quote}`;
-    return `${key}${sep}${quote}${MASK}${quote}`;
-  });
+  let out = '';
+  let done = 0;
+  KEY_SEP.lastIndex = 0;
+  for (let m; (m = KEY_SEP.exec(text));) {
+    const [, key, sep] = m;
+    const from = m.index + m[0].length;
+    const camel = /^:/.test(sep) && isClassName(key);
+    if (camel || !isLogSensitiveKey(key)) {
+      KEY_SEP.lastIndex = from;
+      continue;
+    }
+    VALUE.lastIndex = from;
+    let value = VALUE.exec(text)?.[0];
+    if (value === undefined) {
+      OPEN_QUOTED.lastIndex = from;
+      value = OPEN_QUOTED.exec(text)?.[0];
+      if (!value || value.length < 2) {
+        KEY_SEP.lastIndex = from;
+        continue;
+      }
+      out += `${text.slice(done, from)}${value[0]}${MASK}`;
+    } else {
+      const quote = /^["']/.test(value) ? value[0] : '';
+      const inner = quote ? value.slice(1, -1) : value;
+      out += inner === MASK ? text.slice(done, from + value.length) : `${text.slice(done, from)}${quote}${MASK}${quote}`;
+    }
+    done = from + value.length;
+    KEY_SEP.lastIndex = done;
+  }
+  return out + text.slice(done);
 }
 
 const TS = String.raw`(?:\d{4}-)?\d\d-\d\d\s+\d\d:\d\d:\d\d\.\d+`;
@@ -190,26 +230,46 @@ function lifetimeIndex() {
     if (!marks.has(pid)) marks.set(pid, []);
     marks.get(pid).push({ n, name, kind });
   };
+  // Per pid: the marks sorted by line, and after each mark the name it leaves in effect
+  // (the lifetime's start, else its latest hint), so each lookup is a binary search
+  // rather than a walk over every mark: a log with many forged crash lines for one pid
+  // must not make --package quadratic.
   const sorted = new Map();
+  const indexed = (pid) => {
+    if (!sorted.has(pid)) {
+      const list = (marks.get(pid) ?? []).slice().sort((x, y) => x.n - y.n);
+      const names = [];
+      let begin;
+      let hint;
+      for (const mark of list) {
+        if (mark.kind === 'start') { begin = mark; hint = undefined; }
+        else if (mark.kind === 'death') { begin = undefined; hint = undefined; }
+        else hint = mark;
+        names.push((begin ?? hint)?.name);
+      }
+      sorted.set(pid, { list, names });
+    }
+    return sorted.get(pid);
+  };
   // The process name for `pid` at line `n`, or undefined when no line says
   const nameAt = (pid, n) => {
-    if (!sorted.has(pid)) sorted.set(pid, (marks.get(pid) ?? []).slice().sort((x, y) => x.n - y.n));
-    const list = sorted.get(pid);
-    let begin;
-    let hint;
-    for (const mark of list) {
-      if (mark.n > n || (mark.n === n && mark.kind === 'death')) break;
-      if (mark.kind === 'start') { begin = mark; hint = undefined; }
-      else if (mark.kind === 'death') { begin = undefined; hint = undefined; }
-      else hint = mark;
+    const { list, names } = indexed(pid);
+    // First mark at or after line n
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].n < n) lo = mid + 1;
+      else hi = mid;
     }
-    if (begin) return begin.name;
-    if (hint) return hint.name;
+    const next = lo;
+    // Marks on line n itself count, up to a death line there
+    let upto = next;
+    while (upto < list.length && list[upto].n === n && list[upto].kind !== 'death') upto++;
+    const name = upto > 0 ? names[upto - 1] : undefined;
+    if (name !== undefined) return name;
     // Lifetime with no start line in the log: the next hint or its death line names it
-    for (const mark of list) {
-      if (mark.n < n) continue;
-      return mark.kind === 'start' ? undefined : mark.name;
-    }
+    if (next < list.length) return list[next].kind === 'start' ? undefined : list[next].name;
     return undefined;
   };
   return { add, nameAt };

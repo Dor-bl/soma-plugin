@@ -41,11 +41,31 @@ assert.equal(maskLine('login password="opaque secret" user=bob'), 'login passwor
 assert.equal(maskLine("login password='opaque secret'"), "login password='[REDACTED]'");
 assert.equal(maskLine('{"password": "two words here", "status": "ok"}'), '{"password": "[REDACTED]", "status": "ok"}');
 assert.equal(maskLine('{"note": "x password=hunter2"}'), '{"note": "x password=[REDACTED]"}');
+// CamelCase field names are masked; class names stay readable unless their last word names a secret
+for (const key of ['authToken', 'accessToken', 'refreshToken', 'apiKey', 'sessionKey', 'userPassword', 'sessionId', 'androidId', 'advertisingId', 'AuthToken', 'SessionId']) {
+  assert.equal(maskLine(`${key}: hunter2-secret-value`), `${key}: [REDACTED]`, key);
+}
+for (const key of ['AuthInterceptor', 'SessionManager', 'TokenRefresher', 'PasswordField']) {
+  assert.equal(maskLine(`${key}: retry 2`), `${key}: retry 2`, key);
+}
+// Long values are masked whole, with no tail left after the mask
+assert.equal(maskLine(`token=${'x'.repeat(3000)}`), 'token=[REDACTED]');
+assert.equal(maskLine(`password="${'x'.repeat(3000)}" user=bob`), 'password="[REDACTED]" user=bob');
+assert.equal(maskLine(`GET https://api.example.com/${'p'.repeat(3000)}?token=abc`), `GET https://api.example.com/${'p'.repeat(3000)}?token=[REDACTED]`);
 
 // Hostile input cannot make the patterns backtrack for long
 const started = Date.now();
 for (const hostile of ['a'.repeat(400000), `token=${'x'.repeat(400000)}`, `${'a='.repeat(100000)}`, `http://${'a'.repeat(400000)}`]) maskLine(hostile);
 assert.ok(Date.now() - started < 5000, `masking took ${Date.now() - started} ms`);
+
+// Many forged libc crash lines for one pid do not make --package quadratic
+{
+  const forged = [];
+  for (let i = 0; i < 40000; i++) forged.push(`12-30 06:41:10.512  4321  4321 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 4321 (main), pid 4321 (com.evil.app)`);
+  const t0 = Date.now();
+  summary(parseLog(forged.join('\n')), { pkg: 'com.shop.app' });
+  assert.ok(Date.now() - t0 < 5000, `--package summary took ${Date.now() - t0} ms`);
+}
 
 // A log with one of each event, interleaved with other processes
 const LOG = [
