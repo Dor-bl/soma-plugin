@@ -12,7 +12,7 @@ import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, o
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allowRegexFor } from './allowlist.mjs';
-import { capabilitiesFileProblems } from './capabilities-file.mjs';
+import { capabilitiesFileProblems, capabilitiesPath } from './capabilities-file.mjs';
 import { childEnv } from './child-env.mjs';
 import { findAndroidSdk } from './android-sdk.mjs';
 import { resolveSettings } from './plugin-settings.mjs';
@@ -451,10 +451,12 @@ if (androidSdk) {
   log(`ANDROID_HOME was not set; using the Android SDK found at ${androidSdk}`);
 }
 if (capabilitiesFile) {
-  env.CAPABILITIES_CONFIG = capabilitiesFile;
+  // A leading ~ is expanded here: appium-mcp would look for a folder named `~`.
+  const { path, problems } = capabilitiesPath(capabilitiesFile);
+  env.CAPABILITIES_CONFIG = path;
   // appium-mcp reads this file and ignores it silently when it is missing or invalid.
   // Report that here, without the path or contents (see capabilities-file.mjs).
-  for (const problem of capabilitiesFileProblems(capabilitiesFile)) log(problem);
+  for (const problem of [...problems, ...capabilitiesFileProblems(path)]) log(problem);
 } else {
   delete env.CAPABILITIES_CONFIG;
 }
