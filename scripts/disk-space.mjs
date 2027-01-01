@@ -6,9 +6,12 @@
 // SOMA_DATA_DIR if that is set, else the plugin's own .runtime/ folder, as in
 // start-appium-mcp.mjs. The folder may not exist yet,
 // so the nearest existing parent is measured. Prints one line: OK, WARN or LOW. Exits 1
-// only on LOW (not enough room and the pinned appium-mcp is not installed yet).
+// only on LOW (not enough room and the pinned appium-mcp is not installed yet). If the
+// launcher's screenshots/ and page-sources/ folders in the data folder hold files, a
+// second SAVED line gives their count, size and oldest date (never their names): SOMA
+// never deletes them, so they pile up and can show personal data from the device screen.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statfsSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statfsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,6 +37,67 @@ export function existingAncestor(dir, exists = existsSync) {
 }
 
 const gib = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
+// The folders the launcher points appium-mcp's SCREENSHOTS_DIR and PAGE_SOURCES_DIR at
+// when the tester has not set them (start-appium-mcp.mjs)
+export const SAVED_FOLDERS = ['screenshots', 'page-sources'];
+
+// { files, bytes, oldestMs } for the regular files in those folders, subfolders included.
+// Symbolic links are neither counted nor followed, and a folder that is missing or cannot
+// be read counts as empty: this is a report, not a check that can fail. Each folder is
+// read on its own, so one unreadable or vanished subfolder skips only itself, not the
+// readable files beside it.
+export function savedFiles(dataDir, { readdir = readdirSync, lstat = lstatSync } = {}) {
+  const total = { files: 0, bytes: 0, oldestMs: null };
+  for (const folder of SAVED_FOLDERS) {
+    const root = join(dataDir, folder);
+    try {
+      if (!lstat(root).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    const pending = [root];
+    while (pending.length) {
+      const dir = pending.pop();
+      let entries;
+      try {
+        entries = readdir(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        const path = join(dir, entry.name);
+        // A Dirent for a symbolic link is neither a file nor a directory, so links are skipped
+        if (entry.isDirectory()) {
+          pending.push(path);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        let stats;
+        try {
+          stats = lstat(path);
+        } catch {
+          continue;
+        }
+        if (!stats.isFile()) continue;
+        total.files += 1;
+        total.bytes += stats.size;
+        if (total.oldestMs === null || stats.mtimeMs < total.oldestMs) total.oldestMs = stats.mtimeMs;
+      }
+    }
+  }
+  return total;
+}
+
+const mib = (bytes) => (bytes >= 1024 ** 3 ? gib(bytes) : `${(bytes / 1024 ** 2).toFixed(1)} MB`);
+
+// The SAVED line, or null when there is nothing saved
+export function savedLine({ files, bytes, oldestMs }, dataDir) {
+  if (!files) return null;
+  const oldest = new Date(oldestMs).toISOString().slice(0, 10);
+  const where = SAVED_FOLDERS.map((f) => join(dataDir, f)).join(' and ');
+  return `SAVED: ${files} screenshot and page source file${files === 1 ? '' : 's'} (${mib(bytes)}, oldest from ${oldest}) in ${where}. SOMA never deletes them and they can show personal data from the device screen: delete those you no longer need.`;
+}
 
 // { level: 'OK' | 'WARN' | 'LOW', line }
 export function verdict(freeBytes, installed, where, needed = NEEDED_BYTES) {
@@ -76,5 +140,7 @@ if (isMain()) {
   }
   const { level, line } = verdict(free, isInstalled(dataDir), where);
   console.log(line);
+  const saved = savedLine(savedFiles(dataDir), dataDir);
+  if (saved) console.log(saved);
   process.exit(level === 'LOW' ? 1 : 0);
 }
