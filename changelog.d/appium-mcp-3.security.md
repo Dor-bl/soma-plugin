@@ -1,1 +1,1 @@
-- **Fewer vulnerable dependencies**: the new `appium-mcp` tree brings `npm audit` from 31 findings to 9, all inside the bundled UiAutomator2 driver. (#157)
+- **Fewer vulnerable dependencies**: the new `appium-mcp` tree and a few overrides bring `npm audit` from 31 findings to 9. The ones left (`axios`, `minimatch`, `ws`) are in the UiAutomator2 driver's bundled dependencies and wait for a driver release. (#157)
