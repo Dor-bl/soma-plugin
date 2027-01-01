@@ -16,7 +16,9 @@ import { dirname, join, posix, resolve, win32 } from 'node:path';
 export function capabilitiesPath(value, { home = homedir(), platform = process.platform } = {}) {
   const paths = platform === 'win32' ? win32 : posix;
   const tilde = platform === 'win32' ? /^~(?:[\\/]|$)/ : /^~(?:\/|$)/;
-  const path = tilde.test(value) ? paths.join(home, value.slice(2)) : value;
+  // Only the `~` is replaced: path.join would also drop `..` segments, and `~/link/../x` must stay
+  // as written so the OS resolves it (through a symlinked `link`) the same way appium-mcp will.
+  const path = !tilde.test(value) ? value : value === '~' ? home : home.replace(/[\\/]+$/, '') + value.slice(1);
   const problems = paths.isAbsolute(path)
     ? []
     : ['capabilities file path is relative, so appium-mcp looks for it in whatever folder Claude Code was started from; set a full path (one starting with ~/ works too)'];

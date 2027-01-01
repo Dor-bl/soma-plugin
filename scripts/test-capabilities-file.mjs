@@ -140,7 +140,13 @@ try {
   assert.deepEqual(onLinux('/etc/soma/caps.json'), { path: '/etc/soma/caps.json', problems: [] });
   assert.deepEqual(onLinux('/data/~/caps.json'), { path: '/data/~/caps.json', problems: [] });
   assert.deepEqual(onWindows('~\\soma\\caps.json'), { path: 'C:\\Users\\tester\\soma\\caps.json', problems: [] });
-  assert.deepEqual(onWindows('~/soma/caps.json'), { path: 'C:\\Users\\tester\\soma\\caps.json', problems: [] });
+  assert.deepEqual(onWindows('~/soma/caps.json'), { path: 'C:\\Users\\tester/soma/caps.json', problems: [] });
+  // Only the ~ is replaced; the rest is not normalized, so `..` after a symlinked folder still
+  // resolves through that symlink, as appium-mcp will resolve it.
+  assert.deepEqual(onLinux('~/keys-link/../caps.json'), { path: '/home/tester/keys-link/../caps.json', problems: [] });
+  assert.deepEqual(onWindows('~\\keys-link\\..\\caps.json'), { path: 'C:\\Users\\tester\\keys-link\\..\\caps.json', problems: [] });
+  assert.deepEqual(capabilitiesPath('~/caps.json', { home: '/', platform: 'linux' }), { path: '/caps.json', problems: [] });
+  assert.deepEqual(capabilitiesPath('~', { home: '/', platform: 'linux' }), { path: '/', problems: [] });
   assert.deepEqual(onWindows('D:\\keys\\caps.json'), { path: 'D:\\keys\\caps.json', problems: [] });
   for (const [check, value] of [[onLinux, 'caps.json'], [onLinux, './keys/caps.json'], [onLinux, '~tester/caps.json'], [onLinux, '~\\caps.json'], [onWindows, 'caps.json'], [onWindows, '..\\caps.json']]) {
     const { path, problems } = check(value);
