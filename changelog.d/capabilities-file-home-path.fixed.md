@@ -1,1 +1,1 @@
-- **A capabilities file path starting with `~` now works**: the launcher expands it to your home folder, which `appium-mcp` does not, and flags a relative path, which depends on the folder Claude Code was started from.
+- **A capabilities file path starting with `~` now works**: the launcher expands it to your home folder, which `appium-mcp` does not, and flags a relative path, which depends on the folder Claude Code was started from. (#185)
