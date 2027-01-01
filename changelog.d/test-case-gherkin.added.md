@@ -1,0 +1,1 @@
+- **Test cases as Gherkin**: ask `write-test-case` for Gherkin to get a Cucumber-style `.feature` scenario (one `When`/`Then` pair per step) for BDD repos or Xray and Zephyr Cucumber tests; `run-manual-test` and `generate-test` run it as written. (#176)
