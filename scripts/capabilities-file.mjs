@@ -55,7 +55,7 @@ export function layoutProblems(parsed) {
 }
 
 // appium-mcp reads the file as UTF-8 and hands it to JSON.parse, which rejects a byte order
-// mark and the NUL bytes of UTF-16 text, so local sessions fail and remote ones run without the file (appium-mcp 3.0.0). Windows editors and
+// mark and the NUL bytes of UTF-16 text, so local sessions fail and remote ones run without the file (appium-mcp 3.x). Windows editors and
 // PowerShell write both (`Set-Content -Encoding UTF8` in Windows PowerShell adds a BOM, and
 // its `>` writes UTF-16), and the generic "not valid JSON" message would send the tester
 // looking for a syntax error that is not there. Returns a fixed sentence, or null.

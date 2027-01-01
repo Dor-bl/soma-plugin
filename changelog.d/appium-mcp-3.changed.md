@@ -1,1 +1,1 @@
-- **`appium-mcp` 3.0.0 with the Appium 4 drivers** (UiAutomator2 9, XCUITest 13). A `capabilities_file` that cannot be read now stops a local session with an error instead of being skipped. (#157)
+- **`appium-mcp` 3.28.3 with the Appium 4 drivers** (UiAutomator2 10, XCUITest 13). A `capabilities_file` that cannot be read now stops a local session with an error instead of being skipped. (#157)
