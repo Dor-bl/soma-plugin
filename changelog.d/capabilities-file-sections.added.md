@@ -1,0 +1,1 @@
+- **The launcher flags a capabilities file appium-mcp would ignore**: keys outside the `android`, `ios` and `general` sections, or a section that is not an object, get a `[soma]` line on start instead of a cloud login error later. (#178)

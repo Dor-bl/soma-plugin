@@ -1,0 +1,1 @@
+- **The launcher warns when the capabilities file is inside a git repository**, ignored or not, with a `[soma]` line in the MCP log that does not name the file, so device-cloud keys are not one `git add` away from being committed. (#163)

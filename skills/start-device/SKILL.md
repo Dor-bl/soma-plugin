@@ -9,9 +9,13 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 
 Local mode only. Remote Appium server URL configured: `${user_config.remote_server_url}`. If it is empty, or still shows as a literal `${user_config...}` placeholder, it is not set: continue. If it is set, devices come from that server, not this machine: say so and stop. Starting a local emulator or simulator, or running `adb` or `xcrun` here, would not affect the remote session and could act on the wrong device. The one exception: the tester explicitly asks for a local device anyway (for example to use an engine that only reaches local `adb` devices, see `${CLAUDE_PLUGIN_ROOT}/backends/README.md`); then continue, and say the device is local, not on the remote server.
 
+Cloud sessions: run `node -e "console.log(process.env.CLAUDE_CODE_REMOTE==='true'?'CLOUD':'LOCAL')"` first. If it prints `CLOUD`, Claude is not running on the tester's machine: follow "Cloud sessions" in `${CLAUDE_PLUGIN_ROOT}/backends/README.md` (explain, give the ways to switch and the exact commands to run themselves) and do not start anything here. If it prints `LOCAL`, continue below.
+
 Starting an emulator or simulator changes the tester's machine. If they asked for it directly (for example `/soma:device`), go ahead; if another skill sent you here, get their yes first.
 
 Pick the platform from what the tester said (an AVD name means Android; an iPhone or iPad name, or "simulator", means iOS). If it is unclear, ask. Then follow the matching section.
+
+droidsim (`android apksim`, no emulator): if the tester asks for it, or for a quick launch check of an APK without an emulator, follow `${CLAUDE_PLUGIN_ROOT}/backends/droidsim.md` instead of the sections below. It is not a device for `run-manual-test`, `explore-app` or `generate-test`.
 
 Physical devices are not started here. For Android, ask the tester to connect it with USB debugging on and accept the prompt, then confirm it shows as `device` in `adb devices`. For a real iPhone or iPad (macOS only), use the "Prepare a real iOS device" operation and the real-device session setup (the tunnel and WebDriverAgent capabilities) in `${CLAUDE_PLUGIN_ROOT}/backends/appium.md`.
 
@@ -22,6 +26,7 @@ Use an AVD name, UDID or serial only as copied verbatim from the `--list`, `simc
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/start-emulator.mjs" --list`.
 - A line starting `✘ SETUP:` (exit 3): `adb` or the emulator is missing or broken. Report it and offer the `check-setup` skill; do not continue.
 - No AVDs found: say so and point the tester to Android Studio's Device Manager to create one. Do not create one yourself.
+- `--list` also prints one `avd: <name>` line per AVD with what it runs, when its files are readable: `api=` (API level), `android=` (Android version), `tag=` (system image, e.g. `google_apis_playstore` has the Play Store, `default` has no Google apps), `abi=` and `device=`; `details=unknown` when they are not. If the tester asks for an Android version, API level or Play Store image instead of a name, use the AVD whose line matches; if several match, ask which; if none does, say so and list what exists, and do not create one.
 - Use the AVD the tester named. Otherwise: if exactly one AVD exists, or exactly one is already running and `--list` names its AVD, use it; if more than one could fit, or a running emulator shows `avd=unknown` while several AVDs exist, ask which.
 - Always go on to step 2, even for an emulator that is already running: `device` in adb only means it is reachable, not that Android has finished booting.
 
@@ -64,6 +69,7 @@ Run `xcrun simctl list devices available`. It groups simulators under their iOS 
 ### 3. If it fails
 Report the exact error first: which command or tool failed and its last output lines. Then, asking before each:
 - **Boot hangs or fails**: `xcrun simctl shutdown <udid>`, then step 2 again. If it still fails, check that the runtime shows as available in `xcrun simctl list runtimes`; an unavailable runtime means re-downloading it in Xcode, which the tester does.
+- **No simulators found by `appium-mcp`**, though `xcrun simctl` lists them: if `node -p process.arch` prints `x64`, this Mac is Intel (or Node is an Intel build under Rosetta on Apple silicon). appium-mcp 2.1.4 supports iOS simulators on Apple silicon only (appium/appium-ios#277); on an Intel Mac, suggest a remote server or device cloud.
 - **WDA download fails** (network, proxy, or GitHub blocked): report it. If the tester can get the prebuilt `WebDriverAgentRunner-Runner.app`, they can set `APPIUM_MCP_WDA_APP_PATH` to its absolute path for appium-mcp and restart Claude; it then skips the download.
 - **The session cannot reach WDA** (`ECONNREFUSED` on the WDA URL): WDA has stopped since it was prepared. Run "Prepare an iOS simulator" again and use the new `appium:webDriverAgentUrl`. If it stops again, or does not start, treat it as the next case.
 - **WDA does not start, or keeps stopping**: the copy installed on the simulator may be corrupt or built for another Xcode. A forced WDA refresh only replaces the downloaded copy; WDA already on the simulator is not reinstalled. So run "Prepare an iOS simulator" with a forced WDA refresh, then `xcrun simctl install <udid> "<wdaAppPath>"` with the `wdaAppPath` it returned, then "Prepare an iOS simulator" again (without the refresh) and use the new `appium:webDriverAgentUrl` it returns.

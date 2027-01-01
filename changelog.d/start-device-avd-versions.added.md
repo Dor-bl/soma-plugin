@@ -1,0 +1,1 @@
+- **Start an emulator by Android version**: `/soma:device` now sees each AVD's API level, Android version and system image (such as a Play Store image), so you can ask for "an Android 13 emulator" instead of an AVD name. (#173)
