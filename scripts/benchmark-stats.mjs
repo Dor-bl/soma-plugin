@@ -210,3 +210,42 @@ export function cleanGoal(text) {
   if (cleaned.length > GOAL_MAX) throw new Error(`the AndroidWorld goal is ${cleaned.length} characters, over the ${GOAL_MAX} allowed`);
   return cleaned;
 }
+
+// The emulator a benchmark ran on, from `adb shell getprop`, `wm size` and `wm density`, so
+// results can be compared without the publisher writing it down by hand. Screen size matters:
+// on a high-resolution AVD the screenshot result is too large for the agent to read. An
+// override set with `wm size` or `wm density` is what the apps see, so it wins over the
+// physical value. Anything missing or unreadable is null; this never throws.
+export function deviceInfo({ props = '', size = '', density = '' } = {}) {
+  const prop = (name) => {
+    const m = new RegExp(`^\\[${name.replace(/\./g, '\\.')}\\]: \\[([^\\]\\r\\n]*)\\]`, 'm').exec(props ?? '');
+    return m && m[1].trim() ? m[1].trim() : null;
+  };
+  const shown = (text, pattern) => {
+    const value = (kind) => new RegExp(`^${kind} ${pattern.source}`, 'm').exec(text ?? '')?.[1] ?? null;
+    return value('Override') ?? value('Physical');
+  };
+  const api = Number(prop('ro.build.version.sdk'));
+  const dpi = Number(shown(density, /density: (\d+)\s*$/));
+  return {
+    android: prop('ro.build.version.release'),
+    api: Number.isInteger(api) && api > 0 ? api : null,
+    // The system image's product (sdk_gphone64_x86_64) and its full build fingerprint
+    product: prop('ro.product.name'),
+    fingerprint: prop('ro.build.fingerprint'),
+    abi: prop('ro.product.cpu.abi'),
+    avd: prop('ro.boot.qemu.avd_name') ?? prop('ro.kernel.qemu.avd_name'),
+    screen: shown(size, /size: (\d+x\d+)\s*$/),
+    dpi: Number.isInteger(dpi) && dpi > 0 ? dpi : null,
+  };
+}
+
+// One line for the top of the results .md: "Device: Android 13 (API 33), sdk_gphone64_x86_64,
+// x86_64, 1080x2400 at 420 dpi"; parts that are not known are left out
+export function deviceLine(info) {
+  if (!info) return 'Device: unknown';
+  const version = info.android ? `Android ${info.android}${info.api ? ` (API ${info.api})` : ''}` : info.api ? `API ${info.api}` : null;
+  const screen = info.screen ? `${info.screen}${info.dpi ? ` at ${info.dpi} dpi` : ''}` : info.dpi ? `${info.dpi} dpi` : null;
+  const parts = [version, info.avd ? `AVD ${info.avd}` : null, info.product, info.abi, screen].filter(Boolean);
+  return `Device: ${parts.join(', ') || 'unknown'}`;
+}
