@@ -4,7 +4,24 @@
 // instead. The file can hold device-cloud keys: the result never carries its path, its
 // contents or an error message (JSON.parse messages quote the text around the error).
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, posix, resolve, win32 } from 'node:path';
+
+// The setting is used as saved, and neither Node nor appium-mcp expands `~`, so a path such as
+// `~/soma/capabilities.json` was looked up as a folder literally named `~` and reported as not
+// found. A leading `~` (alone, or before `/`, or `\` on Windows) becomes the home folder; `~user`
+// is left as it is. A path that is still relative is resolved by appium-mcp against the folder
+// the client was started in, which changes from one session to the next, so it is flagged.
+// Returns { path, problems }: the path to hand to appium-mcp and fixed sentences (never the path).
+export function capabilitiesPath(value, { home = homedir(), platform = process.platform } = {}) {
+  const paths = platform === 'win32' ? win32 : posix;
+  const tilde = platform === 'win32' ? /^~(?:[\\/]|$)/ : /^~(?:\/|$)/;
+  const path = tilde.test(value) ? paths.join(home, value.slice(2)) : value;
+  const problems = paths.isAbsolute(path)
+    ? []
+    : ['capabilities file path is relative, so appium-mcp looks for it in whatever folder Claude Code was started from; set a full path (one starting with ~/ works too)'];
+  return { path, problems };
+}
 
 // True when a folder at or above the file's folder holds a `.git` entry (a folder, or a
 // file in a worktree or submodule). Only the file system is read: running git here would

@@ -1,10 +1,11 @@
-// Tests the launcher's capabilities file check (capabilities-file.mjs): missing, unreadable,
-// invalid, BOM or UTF-16, flat (keys outside the platform sections), over-shared and in-repository files are reported, and no message carries the path or contents.
+// Tests the launcher's capabilities file check (capabilities-file.mjs): a leading ~ is expanded and a relative
+// path flagged; missing, unreadable, invalid, BOM or UTF-16, flat (keys outside the platform sections), over-shared and
+// in-repository files are reported, and no message carries the path or contents.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { capabilitiesFileProblems, encodingProblem, insideGitRepository, layoutProblems } from './capabilities-file.mjs';
+import { capabilitiesFileProblems, capabilitiesPath, encodingProblem, insideGitRepository, layoutProblems } from './capabilities-file.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'soma-caps-'));
 const secret = 'sk_live_SECRET123';
@@ -130,6 +131,25 @@ try {
   // A failing lookup (permissions) is not reported as a repository
   assert.equal(insideGitRepository(good, { exists: () => { throw denied; } }), false);
 
+  // A leading ~ becomes the home folder (appium-mcp does not expand it); ~user and a ~ inside
+  // the path are left alone. Only a path that is still relative is flagged, never by name.
+  const onLinux = (value) => capabilitiesPath(value, { home: '/home/tester', platform: 'linux' });
+  const onWindows = (value) => capabilitiesPath(value, { home: 'C:\\Users\\tester', platform: 'win32' });
+  assert.deepEqual(onLinux('~/soma/caps.json'), { path: '/home/tester/soma/caps.json', problems: [] });
+  assert.deepEqual(onLinux('~'), { path: '/home/tester', problems: [] });
+  assert.deepEqual(onLinux('/etc/soma/caps.json'), { path: '/etc/soma/caps.json', problems: [] });
+  assert.deepEqual(onLinux('/data/~/caps.json'), { path: '/data/~/caps.json', problems: [] });
+  assert.deepEqual(onWindows('~\\soma\\caps.json'), { path: 'C:\\Users\\tester\\soma\\caps.json', problems: [] });
+  assert.deepEqual(onWindows('~/soma/caps.json'), { path: 'C:\\Users\\tester\\soma\\caps.json', problems: [] });
+  assert.deepEqual(onWindows('D:\\keys\\caps.json'), { path: 'D:\\keys\\caps.json', problems: [] });
+  for (const [check, value] of [[onLinux, 'caps.json'], [onLinux, './keys/caps.json'], [onLinux, '~tester/caps.json'], [onLinux, '~\\caps.json'], [onWindows, 'caps.json'], [onWindows, '..\\caps.json']]) {
+    const { path, problems } = check(value);
+    assert.equal(path, value, value);
+    assert.equal(problems.length, 1, value);
+    assert.match(problems[0], /relative/);
+    assert.equal(problems[0].includes(value), false, value);
+  }
+
   // No message names the file or quotes what is in it
   for (const path of [good, missing, folder, broken, shared, inRepo, flat, badSection, bom, utf16le]) assert.equal(leaks(posix(path), path), false, path);
   assert.equal(leaks(noStat, good) || leaks(noRead, good), false);
@@ -137,4 +157,4 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('✔ the launcher reports a missing, invalid, BOM or UTF-16, misplaced-key, shared or in-repository capabilities file without its path or contents');
+console.log('✔ the launcher expands a leading ~, flags a relative path, and reports a missing, invalid, BOM or UTF-16, misplaced-key, shared or in-repository capabilities file without its path or contents');
