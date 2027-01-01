@@ -1,0 +1,1 @@
+- **Signing and release credentials stay out of `appium-mcp`**: keystore passwords, passphrases, fastlane sessions, personal access tokens, DSNs and any variable holding a URL with a user name or password are no longer passed to the server. Proxy settings still are. (#169)
