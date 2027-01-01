@@ -312,6 +312,7 @@ const SESSION_RULES = [
   ['passes `appium:autoGrantPermissions` (false unless approved)', /`appium:autoGrantPermissions`[^\n]*`false`/],
   ['passes `appium:noReset: true` for apps whose data must survive', /`appium:noReset: true`/],
   ['passes a longer `appium:uiautomator2ServerLaunchTimeout` on Android', /`appium:uiautomator2ServerLaunchTimeout: \d+`/],
+  ['says whether the first install is still running when the tools are missing', /scripts\/install-status\.mjs" "\$\{CLAUDE_PLUGIN_DATA\}"/],
 ];
 for (const dir of SESSION_SKILLS) {
   const p = `skills/${dir}/SKILL.md`;
