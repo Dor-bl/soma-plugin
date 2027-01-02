@@ -1,0 +1,1 @@
+- **The first-install wait is explained**: when `appium-mcp` is not ready yet, SOMA says that it is still being installed, how long that usually takes and how to reconnect, instead of only asking you to wait and try again. (#186)
