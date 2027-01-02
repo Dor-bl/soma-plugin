@@ -89,8 +89,10 @@ export function maskUrl(raw) {
 function maskJson(value, sensitive = false) {
   if (Array.isArray(value)) return value.map((inner) => maskJson(inner, sensitive));
   if (value && typeof value === 'object') {
+    // {"name": "password", "value": "..."}: the name says what the value is
+    const field = [value.name, value.key].some((label) => typeof label === 'string' && isSensitiveKey(label));
     return Object.fromEntries(Object.entries(value).map(([key, inner]) => (
-      [key, maskJson(inner, sensitive || isSensitiveKey(key))]
+      [key, maskJson(inner, sensitive || isSensitiveKey(key) || (field && /^(?:value|content)$/i.test(key)))]
     )));
   }
   if (sensitive && value !== null) return MASK;
@@ -123,42 +125,77 @@ function maskPairs(text) {
   return maskText(out + text.slice(from));
 }
 
-// XML and HTML: everything inside an element with a sensitive name is masked, up to its
-// closing tag or, if that is missing, the end of the text. An element that names a field in
-// an attribute (<input name="password" value="...">) has its value and text masked.
+// HTML elements without a closing tag
+const VOID = /^(?:input|meta|br|hr|img|link|source|embed|area|base|col|track|wbr)$/i;
+
+// Where the tag whose attributes start at `from` ends: its ">", ignoring one inside quotes.
+// A tag cut short by the next "<" or the end of the text ends there.
+function tagEnd(text, from) {
+  let quote = '';
+  let first = -1;
+  let i = from;
+  for (; i < text.length && text[i] !== '<'; i++) {
+    const c = text[i];
+    if (c === '>' && !quote) return { end: i + 1, whole: true };
+    if (c === '>' && first < 0) first = i;
+    if (c === quote) quote = '';
+    else if (!quote && (c === '"' || c === "'")) quote = c;
+  }
+  return first < 0 ? { end: i, whole: false } : { end: first + 1, whole: true };
+}
+
+// True for a tag that names a secret field in an attribute: <param name="password">
+function namesSecretField(tag) {
+  const attributes = tag.matchAll(/\s(name|key|id|type|property)\s{0,8}=\s{0,8}(?:"([^"]*)"?|'([^']*)'?|([^\s"'>]+))/gi);
+  for (const [, attribute, double, single, bare] of attributes) {
+    const value = double ?? single ?? bare;
+    if (/^type$/i.test(attribute) ? /^password$/i.test(value) : isSensitiveKey(value)) return true;
+  }
+  return false;
+}
+
+// XML and HTML: everything inside an element that is named, or names a field, as sensitive
+// is masked up to its closing tag or, if that is missing, the end of the text. So is the
+// element after <name>password</name> or <key>password</key>.
 function maskXml(text) {
-  const tags = /<(\/?)([A-Za-z_][\w:.-]{0,200})([^<>]*)>/g;
+  const tags = /<(\/?)([A-Za-z_][\w:.-]{0,200})/g;
   let out = '';
   let from = 0;
   let open = null;
+  let label = null;
+  let labelled = false;
   for (let m = tags.exec(text); m; m = tags.exec(text)) {
-    const [tag, close, name, attributes] = m;
-    const selfClosing = attributes.endsWith('/');
+    const [, close, name] = m;
+    const local = name.replace(/^.*:/, '');
+    if (open && name !== open.name) continue;
+    const { end, whole } = tagEnd(text, tags.lastIndex);
+    const tag = text.slice(m.index, end);
+    const empty = whole && (tag.endsWith('/>') || VOID.test(name));
+    tags.lastIndex = end;
+    if (close && label?.name === name) {
+      labelled = isSensitiveKey(text.slice(label.end, m.index).trim());
+      label = null;
+    }
     if (open) {
-      if (name !== open.name || selfClosing) continue;
+      if (empty) continue;
       open.depth += close ? -1 : 1;
       if (open.depth) continue;
       out += `${MASK}${tag}`;
-      from = tags.lastIndex;
+      from = end;
       open = null;
       continue;
     }
     if (close) continue;
-    const field = /(?:^|\s)(?:name|key)\s{0,8}=\s{0,8}(?:"([^"]*)"|'([^']*)'|([^\s"'/]+))/i.exec(attributes);
-    if (field && isSensitiveKey(field[1] ?? field[2] ?? field[3])) {
-      out += maskPairs(text.slice(from, m.index));
-      out += tag.replace(/(\svalue\s{0,8}=\s{0,8})(?:"[^"]*"|'[^']*'|[^\s"'>]+)/i, `$1"${MASK}"`);
-      const next = text.indexOf('<', tags.lastIndex);
-      const end = next < 0 ? text.length : next;
-      if (text.slice(tags.lastIndex, end).trim()) out += MASK;
-      from = end;
-      tags.lastIndex = end;
-    }
-    if (!selfClosing && isSensitiveKey(name.replace(/^.*:/, ''))) {
-      // The tag itself was already written if its attributes named a field
-      if (from <= m.index) out += maskPairs(text.slice(from, m.index + tag.length));
-      open = { name, depth: 1 };
-    }
+    if (/^(?:name|key)$/i.test(local) && !empty) label = { name, end };
+    const field = labelled || namesSecretField(tag);
+    labelled = false;
+    if (!field && !isSensitiveKey(local)) continue;
+    const shown = field
+      ? tag.replace(/(\s(?:value|content)\s{0,8}=\s{0,8})(?:"[^"]*"?|'[^']*'?|[^\s"'>]+)/gi, `$1"${MASK}"`)
+      : tag;
+    out += maskPairs(text.slice(from, m.index)) + maskPairs(shown);
+    from = end;
+    if (!empty) open = { name, depth: 1 };
   }
   return out + (open ? MASK : maskPairs(text.slice(from)));
 }
