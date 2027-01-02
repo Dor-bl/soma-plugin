@@ -3,11 +3,13 @@
 // stdio and checks that the tools the SOMA skills rely on are still exposed,
 // and that remote servers are blocked when no remote URL is configured.
 // Used by CI and by the check-setup skill.
-// Exit codes: 0 OK, 1 failed (crash, protocol error, missing tools, remote not blocked),
+// Exit codes: 0 OK, 1 failed (crash, protocol error, missing tools, remote not blocked, and in
+// CI only, a tool without the appium_ prefix missing from UNPREFIXED_TOOLS),
 // 2 timed out (inconclusive), 130 interrupted.
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isStrictCi, unlistedUnprefixed } from './tool-names.mjs';
 import { createProcessTree, parseSnapshot, takeSnapshots, killCommand, SNAPSHOT_COMMAND, watchCommand } from './process-tree.mjs';
 
 const REQUIRED_TOOLS = [
@@ -29,6 +31,11 @@ const REQUIRED_TOOLS = [
   'prepare_ios_simulator',
   'appium_prepare_ios_real_device',
 ];
+// appium-mcp tools whose names lack the `appium_` prefix. check-plugin.mjs reads this list to
+// find them in skills, commands, backends and agents (it finds `appium_*` names on its own), and
+// the run below checks that the server registers no other tool without the prefix, so a new one
+// is added here on the appium-mcp bump that brings it.
+const UNPREFIXED_TOOLS = ['select_device', 'generate_locators', 'prepare_ios_simulator'];
 // Includes the first npm ci install of appium-mcp, which is slow on a cold cache.
 const TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS ?? 480_000);
 
@@ -220,6 +227,14 @@ const missing = REQUIRED_TOOLS.filter((t) => !tools.has(t));
 if (missing.length) await finish(1, `✘ Missing tools required by SOMA skills: ${missing.join(', ')}`);
 console.log(`✔ All ${REQUIRED_TOOLS.length} required tools present`);
 
+// A tool without the prefix that is not in UNPREFIXED_TOOLS would slip past check-plugin.mjs.
+// CI fails on it, but only after the remote-server check below has run; elsewhere (check-setup
+// on a tester's machine) it is only a warning, since the server itself works.
+const unlisted = unlistedUnprefixed(tools, UNPREFIXED_TOOLS);
+const unlistedMsg = `appium-mcp registers tools without the appium_ prefix that are not in UNPREFIXED_TOOLS in scripts/mcp-smoke.mjs: ${unlisted.join(', ')}`;
+if (!unlisted.length) console.log('✔ Every tool without the appium_ prefix is in UNPREFIXED_TOOLS');
+else if (!isStrictCi(process.env)) console.log(`⚠ ${unlistedMsg}`);
+
 // With no remote_server_url configured, the launcher must block every remote server.
 const blocked = await request(3, 'tools/call', {
   name: 'appium_session_management',
@@ -229,4 +244,6 @@ const blockedText = JSON.stringify(blocked.result ?? blocked.error ?? {});
 if (!/Invalid remoteServerUrl/.test(blockedText)) {
   await finish(1, `✘ Remote server was not blocked without a configured URL: ${blockedText.slice(0, 300)}`);
 }
-await finish(0, '✔ Remote servers are blocked when no remote URL is configured');
+console.log('✔ Remote servers are blocked when no remote URL is configured');
+if (unlisted.length && isStrictCi(process.env)) await finish(1, `✘ ${unlistedMsg}`);
+await finish(0, '✔ Smoke test passed');
