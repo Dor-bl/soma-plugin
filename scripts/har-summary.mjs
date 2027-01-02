@@ -167,6 +167,8 @@ function namesSecretField(tag) {
 // element after <name>password</name> or <key>password</key>.
 function maskXml(text) {
   const tags = /<(?:(!--|!\[CDATA\[)|(\/?)([A-Za-z_][\w:.-]{0,200}))/g;
+  // In XML, <input> or <meta> can be an ordinary element with content and a closing tag
+  const closed = new Set(Array.from(text.matchAll(/<\/([A-Za-z]{2,6})(?![\w:.-])/g), (m) => m[1]));
   let out = '';
   let from = 0;
   let open = null;
@@ -187,7 +189,7 @@ function maskXml(text) {
     if (open && name !== open.name) continue;
     const { end, whole } = tagEnd(text, tags.lastIndex);
     const tag = text.slice(m.index, end);
-    const empty = whole && (tag.endsWith('/>') || VOID.test(name));
+    const empty = whole && (tag.endsWith('/>') || (VOID.test(name) && !closed.has(name)));
     tags.lastIndex = end;
     if (close && label?.name === name) {
       labelled = isSensitiveKey(text.slice(label.end, m.index).trim());
@@ -213,6 +215,17 @@ function maskXml(text) {
     out += maskPairs(text.slice(from, m.index)) + maskPairs(shown);
     from = end;
     if (!empty) open = { name, depth: 1 };
+    else if (!tag.endsWith('/>')) {
+      // No closing tag: the text right after it can still be the value
+      const run = /(?:[^<]|<!\[CDATA\[(?:[^\]]|\](?!\]>))*(?:\]\]>)?)*/y;
+      run.lastIndex = end;
+      const after = run.exec(text)[0];
+      if (after.trim()) {
+        out += MASK;
+        from = end + after.length;
+        tags.lastIndex = from;
+      }
+    }
   }
   return out + (open ? MASK : maskPairs(text.slice(from)));
 }
