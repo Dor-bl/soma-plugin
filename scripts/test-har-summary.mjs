@@ -110,6 +110,10 @@ assert.ok(!/hunter2|alice/.test(attributes) && attributes.endsWith('<p>ok</p>'),
 assert.equal(xml('<param name="password"><value>hunter2</value></param><p>ok</p>'), '<param name="password">[REDACTED]</param><p>ok</p>');
 assert.equal(xml('<p name="password"><![CDATA[hunter2]]></p><q>ok</q>'), '<p name="password">[REDACTED]</p><q>ok</q>');
 assert.equal(xml('<input type="password" value="hunter2"><p>ok</p>'), '<input type="password" value="[REDACTED]"><p>ok</p>');
+for (const name of ['input name="password"', 'password']) {
+  const close = name.split(' ')[0];
+  assert.equal(xml(`<${name}>hunter2</${close} note="Bearer abcdefgh123456"><b>ok</b>`), `<${name}>[REDACTED]</${close}><b>ok</b>`, 'malformed closing tag');
+}
 // In XML these names can hold content: as text, child elements or CDATA, closed or not
 for (const element of ['<input name="password">hunter2</input>', '<meta name="password"><v>hunter2</v></meta>', '<link id="token"><![CDATA[hunter2]]></link>', '<source key="secret"><v a="1">x</v>hunter2</source>', '<input name="password">hunter2', '<input name="password"><![CDATA[a]b<i>hunter2]]>', '<input type="password">hunter2<p>x</p>']) {
   assert.ok(!xml(`<r>${element}<b>ok</b></r>`).includes('hunter2'), element);

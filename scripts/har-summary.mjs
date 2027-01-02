@@ -199,7 +199,7 @@ function maskXml(text) {
       if (empty) continue;
       open.depth += close ? -1 : 1;
       if (open.depth) continue;
-      out += `${MASK}${tag}`;
+      out += `${MASK}</${name}>`; // without attributes: a malformed closing tag can hold a secret
       from = end;
       open = null;
       continue;
