@@ -50,6 +50,7 @@ Execute only what was confirmed.
 - If session creation fails, stop and report the exact error. Do not retry with different capabilities unless the tester asks.
 
 ## Appium tools
+- If `appium-mcp`'s tools are missing (the server is still connecting or failed to connect), run `node "${CLAUDE_PLUGIN_ROOT}/scripts/install-status.mjs" "${CLAUDE_PLUGIN_DATA}"` (read-only, needs no confirmation) and tell the tester what it prints; never only "wait and try again". If it cannot run, say that the first install may still be running (about 370 MB, usually a few minutes) and that `/mcp` reconnects once it has finished.
 - Pick a local device: `select_device` (skip it with a remote server). List, start and close sessions: `appium_session_management` with `action=list` / `create` / `delete`.
 - Plan: `appium_generate_tests` with the steps, as step 1 of "Generation" says.
 - Find: `appium_find_element` per step; `generate_locators` only as step 3 of "Generation" allows.
