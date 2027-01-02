@@ -59,9 +59,10 @@ function isClassName(key) {
 // the work stays linear however long or nested the line is. An unquoted value has no
 // length cap, so a long secret is masked whole. A quoted value is matched up to
 // QUOTED_CHARS (a logcat message holds about 4000 bytes); a longer or unclosed one is
-// masked up to its first delimiter instead.
+// masked up to its first delimiter instead. The separator takes all the whitespace around
+// it: any left before the value would keep VALUE from matching and the value from being masked.
 const QUOTED_CHARS = 8192;
-const KEY_SEP = /([A-Za-z_][\w.-]{0,63})(\s{0,3}=\s{0,3}|"\s{0,3}:\s{0,3}|:\s{1,3})/g;
+const KEY_SEP = /([A-Za-z_][\w.-]{0,63})(\s*=\s*|"\s*:\s*|\s*:\s+)/g;
 const VALUE = new RegExp(String.raw`"(?:[^"\\\n]|\\.){0,${QUOTED_CHARS}}"|'(?:[^'\\\n]|\\.){0,${QUOTED_CHARS}}'|(?:(?:Bearer|Basic)\s+)?(?:\[REDACTED\]|[^\s,;&"'}\])]+)`, 'y');
 const OPEN_QUOTED = /["'][^\s,;&"'}\])]*/y;
 function maskPairs(text) {
@@ -71,7 +72,7 @@ function maskPairs(text) {
   for (let m; (m = KEY_SEP.exec(text));) {
     const [, key, sep] = m;
     const from = m.index + m[0].length;
-    const camel = /^:/.test(sep) && isClassName(key);
+    const camel = /^\s*:/.test(sep) && isClassName(key);
     if (camel || !isLogSensitiveKey(key)) {
       KEY_SEP.lastIndex = from;
       continue;

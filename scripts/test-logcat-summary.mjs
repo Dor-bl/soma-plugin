@@ -41,6 +41,18 @@ assert.equal(maskLine('login password="opaque secret" user=bob'), 'login passwor
 assert.equal(maskLine("login password='opaque secret'"), "login password='[REDACTED]'");
 assert.equal(maskLine('{"password": "two words here", "status": "ok"}'), '{"password": "[REDACTED]", "status": "ok"}');
 assert.equal(maskLine('{"note": "x password=hunter2"}'), '{"note": "x password=[REDACTED]"}');
+// Any amount of whitespace around the separator, so none is left in front of the value
+for (const gap of ['', ' ', '    ', '\t\t\t\t\t', ' '.repeat(500)]) {
+  assert.equal(maskLine(`{"password"${gap}:${gap}"hunter2-secret"}`), `{"password"${gap}:${gap}"[REDACTED]"}`);
+  assert.equal(maskLine(`password${gap}=${gap}hunter2-secret user=bob`), `password${gap}=${gap}[REDACTED] user=bob`);
+  assert.equal(maskLine(`password${gap}: ${gap}hunter2-secret`), `password${gap}: ${gap}[REDACTED]`);
+  assert.equal(maskLine(`SessionManager${gap}: ${gap}retry 2`), `SessionManager${gap}: ${gap}retry 2`);
+}
+// The reported case: the first message of an error tag, as shown in the error table
+{
+  const table = summary(parseLog('12-30 06:41:10.512  4321  4321 E Login   : {"password":    "hunter2-secret"}'));
+  assert.ok(table.includes('"password":    "[REDACTED]"') && !table.includes('hunter2'), table);
+}
 // CamelCase field names are masked; class names stay readable unless their last word names a secret
 for (const key of ['authToken', 'accessToken', 'refreshToken', 'apiKey', 'sessionKey', 'userPassword', 'sessionId', 'androidId', 'advertisingId', 'AuthToken', 'SessionId']) {
   assert.equal(maskLine(`${key}: hunter2-secret-value`), `${key}: [REDACTED]`, key);
@@ -55,7 +67,7 @@ assert.equal(maskLine(`GET https://api.example.com/${'p'.repeat(3000)}?token=abc
 
 // Hostile input cannot make the patterns backtrack for long
 const started = Date.now();
-for (const hostile of ['a'.repeat(400000), `token=${'x'.repeat(400000)}`, `${'a='.repeat(100000)}`, `http://${'a'.repeat(400000)}`]) maskLine(hostile);
+for (const hostile of ['a'.repeat(400000), `token=${'x'.repeat(400000)}`, `${'a='.repeat(100000)}`, `http://${'a'.repeat(400000)}`, `${'a'.repeat(64)}${' '.repeat(400000)}`, `password:${' '.repeat(400000)}x`, 'a    '.repeat(80000)]) maskLine(hostile);
 assert.ok(Date.now() - started < 5000, `masking took ${Date.now() - started} ms`);
 
 // Many forged libc crash lines for one pid do not make --package quadratic
