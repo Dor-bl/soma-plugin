@@ -25,6 +25,7 @@ Plugin files below are written as `${CLAUDE_PLUGIN_ROOT}/<path>`, under the plug
 - With Appium, pass `appium:noReset: true` by default: exploring an existing app setup, or a system or preinstalled app (Settings, Contacts, launcher), must not clear its data. Without it, Appium resets the app first, which can wipe state or hang. Start from a clean app only if the tester asks for it in the confirmation below.
 
 ## Appium tools
+- If `appium-mcp`'s tools are missing (the server is still connecting or failed to connect), run `node "${CLAUDE_PLUGIN_ROOT}/scripts/install-status.mjs" "${CLAUDE_PLUGIN_DATA}"` (read-only, needs no confirmation) and tell the tester what it prints; never only "wait and try again". If it cannot run, say that the first install may still be running (about 370 MB, usually a few minutes) and that `/mcp` reconnects once it has finished.
 - Pick a local device: `select_device` (skip it with a remote server). Start and close the session: `appium_session_management` with `action=create` / `delete`.
 - Find: `appium_find_element` (prefer accessibility id or id; xpath only when nothing else works). Avoid `generate_locators`: its output is tens of KB per screen.
 - Act: `appium_gesture` to tap or swipe (`action=scroll_to_element` for off-screen elements), `appium_set_value` to type, `appium_app_lifecycle` to install, launch or stop the app.
