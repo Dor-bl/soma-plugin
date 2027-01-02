@@ -53,11 +53,16 @@ assert.equal(maskHeader({ name: 'location', value: '/cb?email=a%40b.co#access_to
 assert.equal(maskHeader({ name: 'Location', value: '//app.example/cb?code=AUTH123' }), 'Location: //app.example/cb?code=[REDACTED]');
 assert.equal(maskHeader({ name: 'Location', value: '../cb?code=AUTH123' }), 'Location: ../cb?code=[REDACTED]', 'a relative path stays as written');
 assert.equal(maskHeader({ name: 'Location', value: '//user:hunter2@app.example/' }), 'Location: //[REDACTED]@app.example/');
+for (const link of ['/\\user:hunter2@intranet/cb', '\\\\user:hunter2@intranet', '//hunter2@intranet/', '//user:hunter2@bad host/', 'https:/user:hunter2@intranet/', 'https://user:hunter2@bad host/']) {
+  const shown = maskHeader({ name: 'Location', value: link });
+  assert.ok(!shown.includes('hunter2') && shown.includes('intranet') !== shown.includes('bad host'), shown);
+}
+assert.equal(maskText('see https://user:hunter2@intranet/a and https://x.test/@qa'), 'see https://[REDACTED]@intranet/a and https://x.test/@qa', 'login details in a link in text');
 assert.equal(maskHeader({ name: 'Refresh', value: '0; url=/cb?code=AUTH123' }), 'Refresh: 0; url=/cb?code=[REDACTED]');
 
 // The value patterns cannot backtrack for long on a hostile body (was 19 s for 200k characters)
 const started = Date.now();
-for (const hostile of ['a'.repeat(400000) + '@', 'eyJ'.repeat(200000), `a@${'b'.repeat(400000)}`, `${'a.'.repeat(200000)}@x`]) maskText(hostile);
+for (const hostile of ['a'.repeat(400000) + '@', '//a:'.repeat(100000), `//${':'.repeat(400000)}`, 'eyJ'.repeat(200000), `a@${'b'.repeat(400000)}`, `${'a.'.repeat(200000)}@x`]) maskText(hostile);
 assert.ok(Date.now() - started < 5000, `value patterns took ${Date.now() - started} ms`);
 
 // Bodies: JSON keys at any depth, form fields, then value patterns, then the length cap

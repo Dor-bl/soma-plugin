@@ -28,11 +28,17 @@ const SENSITIVE_PARAM = /^code$/i;
 export const isSensitiveKey = (name) => SENSITIVE_KEY.test(String(name));
 const isSensitiveParam = (name) => isSensitiveKey(name) || SENSITIVE_PARAM.test(name);
 
+// Login details in a link: //user:password@host, //token@host. Browsers read a backslash as
+// a slash and accept a single one after the scheme.
+const maskUserInfo = (text) => text
+  .replace(/([/\\]{2})[^\s/\\@?#"'<>]{1,512}@/g, `$1${MASK}@`)
+  .replace(/([/\\])[^\s/\\@:?#"'<>]{1,256}:[^\s/\\@?#"'<>]{0,256}@/g, `$1${MASK}@`);
+
 // Values that are secrets or personal data whatever key they sit under. Every repeat that
 // a later part of its pattern must follow is bounded, so a long hostile body cannot make a
 // pattern backtrack for minutes (the unbounded email pattern took 19 s on 200k characters).
 export function maskText(text) {
-  return String(text)
+  return maskUserInfo(String(text))
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${MASK}`)
     .replace(/\beyJ[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{1,8192}\.[A-Za-z0-9_-]*/g, MASK)
     .replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}\b/g, MASK)
@@ -249,15 +255,14 @@ export function maskBody(text, mimeType = '', limit = BODY_CHARS) {
 const URL_HEADER = /^(?:(?:content-)?location|referer)$/i;
 function maskRelative(text) {
   const [, path, query, hash] = /^([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/.exec(text);
-  return path.split('/').map(maskEncoded).join('/')
+  return maskUserInfo(path).split('/').map(maskEncoded).join('/')
     + (query ? `?${maskParams(query.slice(1))}` : '')
     + (hash ? `#${maskParams(hash.slice(1))}` : '');
 }
 const maskHeaderValue = (name, value) => {
   const text = String(value).trim();
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return maskUrl(text);
-  if (!URL_HEADER.test(name)) return maskText(value);
-  return text.startsWith('//') && URL.canParse(`https:${text}`) ? maskUrl(`https:${text}`).slice('https:'.length) : maskRelative(text);
+  return URL_HEADER.test(name) ? maskRelative(text) : maskText(value);
 };
 export const maskHeader = ({ name, value }) => `${name}: ${isSensitiveKey(name) ? MASK : maskHeaderValue(name, value)}`;
 
