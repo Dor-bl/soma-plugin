@@ -55,16 +55,16 @@ export function layoutProblems(parsed) {
 }
 
 // appium-mcp reads the file as UTF-8 and hands it to JSON.parse, which rejects a byte order
-// mark and the NUL bytes of UTF-16 text, so it starts without the file. Windows editors and
+// mark and the NUL bytes of UTF-16 text, so local sessions fail and remote ones run without the file (appium-mcp 3.x). Windows editors and
 // PowerShell write both (`Set-Content -Encoding UTF8` in Windows PowerShell adds a BOM, and
 // its `>` writes UTF-16), and the generic "not valid JSON" message would send the tester
 // looking for a syntax error that is not there. Returns a fixed sentence, or null.
 export function encodingProblem(text) {
   if (text.includes('\u0000')) {
-    return 'capabilities file looks like UTF-16 text; appium-mcp reads it as UTF-8 and will start without it, so save it as UTF-8';
+    return 'capabilities file looks like UTF-16 text; appium-mcp reads it as UTF-8, so local sessions fail and remote ones run without it; save it as UTF-8';
   }
   if (text.startsWith('\uFEFF')) {
-    return 'capabilities file starts with a byte order mark (BOM); appium-mcp cannot parse it and will start without it, so save it as UTF-8 without BOM';
+    return 'capabilities file starts with a byte order mark (BOM); appium-mcp cannot parse it, so local sessions fail and remote ones run without it; save it as UTF-8 without BOM';
   }
   return null;
 }
@@ -77,15 +77,15 @@ export function capabilitiesFileProblems(path, { platform = process.platform, st
   try {
     info = stat(path);
   } catch (err) {
-    return [err && err.code === 'ENOENT' ? 'capabilities file not found; appium-mcp will start without it' : 'capabilities file cannot be checked; appium-mcp may not be able to read it'];
+    return [err && err.code === 'ENOENT' ? 'capabilities file not found; appium-mcp cannot use it, so local sessions fail and remote ones run without it' : 'capabilities file cannot be checked; appium-mcp may not be able to read it'];
   }
-  if (!info.isFile()) return ['capabilities file setting does not point to a file; appium-mcp will start without it'];
+  if (!info.isFile()) return ['capabilities file setting does not point to a file; appium-mcp cannot use it, so local sessions fail and remote ones run without it'];
   const problems = [];
   let text;
   try {
     text = read(path, 'utf8');
   } catch {
-    problems.push('capabilities file cannot be read; appium-mcp will start without it');
+    problems.push('capabilities file cannot be read; appium-mcp cannot use it, so local sessions fail and remote ones run without it');
   }
   const encoding = text === undefined ? null : encodingProblem(text);
   if (encoding) {
@@ -98,7 +98,7 @@ export function capabilitiesFileProblems(path, { platform = process.platform, st
       parsed = undefined;
     }
     if (!isObject(parsed)) {
-      problems.push('capabilities file is not a valid JSON object; appium-mcp will start without it');
+      problems.push('capabilities file is not a valid JSON object; appium-mcp cannot use it, so local sessions fail and remote ones run without it');
     } else {
       problems.push(...layoutProblems(parsed));
     }

@@ -1,1 +1,0 @@
-- **README reads cleanly on the plugin page in Claude.** The header and benchmark chart are plain Markdown, so the page no longer prints raw HTML, and the badges are down to four. (#147)

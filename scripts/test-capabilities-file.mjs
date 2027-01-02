@@ -56,8 +56,8 @@ try {
   // A UTF-8 byte order mark, or UTF-16 text (with or without its BOM): appium-mcp reads the
   // file as UTF-8 and JSON.parse rejects it, so it gets its own message instead of "not valid JSON"
   const body = JSON.stringify({ android: { 'bstack:options': { accessKey: secret } } });
-  const bomMessage = 'capabilities file starts with a byte order mark (BOM); appium-mcp cannot parse it and will start without it, so save it as UTF-8 without BOM';
-  const utf16Message = 'capabilities file looks like UTF-16 text; appium-mcp reads it as UTF-8 and will start without it, so save it as UTF-8';
+  const bomMessage = 'capabilities file starts with a byte order mark (BOM); appium-mcp cannot parse it, so local sessions fail and remote ones run without it; save it as UTF-8 without BOM';
+  const utf16Message = 'capabilities file looks like UTF-16 text; appium-mcp reads it as UTF-8, so local sessions fail and remote ones run without it; save it as UTF-8';
   const bom = file('bom.json', `\uFEFF${body}`);
   assert.throws(() => JSON.parse(readFileSync(bom, 'utf8')), SyntaxError, 'Node keeps the BOM, so appium-mcp cannot parse it');
   assert.deepEqual(posix(bom), [bomMessage]);
@@ -72,7 +72,7 @@ try {
 
   // Missing
   const missing = join(dir, 'missing.json');
-  assert.deepEqual(posix(missing), ['capabilities file not found; appium-mcp will start without it']);
+  assert.deepEqual(posix(missing), ['capabilities file not found; appium-mcp cannot use it, so local sessions fail and remote ones run without it']);
 
   // A folder instead of a file
   const folder = join(dir, 'folder.json');
@@ -81,7 +81,7 @@ try {
 
   // Invalid JSON, a JSON value that is not an object, and an empty file
   const broken = file('broken.json', `{"accessKey": "${secret}",}`);
-  assert.deepEqual(posix(broken), ['capabilities file is not a valid JSON object; appium-mcp will start without it']);
+  assert.deepEqual(posix(broken), ['capabilities file is not a valid JSON object; appium-mcp cannot use it, so local sessions fail and remote ones run without it']);
   for (const text of ['[]', 'null', '"x"', '']) {
     assert.match(posix(file('value.json', text))[0], /not a valid JSON object/, JSON.stringify(text));
   }
@@ -99,7 +99,7 @@ try {
   const noStat = capabilitiesFileProblems(good, { platform: 'linux', stat: () => { throw denied; } });
   assert.deepEqual(noStat, ['capabilities file cannot be checked; appium-mcp may not be able to read it']);
   const noRead = capabilitiesFileProblems(good, { platform: 'linux', stat, exists, read: () => { throw denied; } });
-  assert.deepEqual(noRead, ['capabilities file cannot be read; appium-mcp will start without it']);
+  assert.deepEqual(noRead, ['capabilities file cannot be read; appium-mcp cannot use it, so local sessions fail and remote ones run without it']);
 
   // Inside a git repository: a .git folder, or a .git file (worktree, submodule), at any level above
   const repo = join(dir, 'repo');
