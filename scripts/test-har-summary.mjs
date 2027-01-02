@@ -50,7 +50,9 @@ assert.equal(maskHeader({ name: 'Referer', value: 'https://app.example/cb#id_tok
 // Relative redirects too
 assert.equal(maskHeader({ name: 'Location', value: '/oauth/callback?code=4/0AX4Xb-whatever&state=ok' }), 'Location: /oauth/callback?code=[REDACTED]&state=ok');
 assert.equal(maskHeader({ name: 'location', value: '/cb?email=a%40b.co#access_token=opaque9xyz' }), 'location: /cb?email=[REDACTED]#access_token=[REDACTED]');
-assert.equal(maskHeader({ name: 'Location', value: '//app.example/cb?code=AUTH123' }), 'Location: https://app.example/cb?code=[REDACTED]');
+assert.equal(maskHeader({ name: 'Location', value: '//app.example/cb?code=AUTH123' }), 'Location: //app.example/cb?code=[REDACTED]');
+assert.equal(maskHeader({ name: 'Location', value: '../cb?code=AUTH123' }), 'Location: ../cb?code=[REDACTED]', 'a relative path stays as written');
+assert.equal(maskHeader({ name: 'Location', value: '//user:hunter2@app.example/' }), 'Location: //[REDACTED]@app.example/');
 assert.equal(maskHeader({ name: 'Refresh', value: '0; url=/cb?code=AUTH123' }), 'Refresh: 0; url=/cb?code=[REDACTED]');
 
 // The value patterns cannot backtrack for long on a hostile body (was 19 s for 200k characters)
@@ -97,11 +99,19 @@ for (const odd of ['<input name="password" value="a>hunter2">', '<input name="pa
   assert.ok(!xml(odd).includes('hunter2'), xml(odd));
 }
 assert.equal(maskBody('[{"name":"password","value":"hunter2"},{"name":"user","value":"qa"}]', 'application/json'), '[{"name":"password","value":"[REDACTED]"},{"name":"user","value":"qa"}]');
+// A closing tag in a comment or CDATA section does not end the masking; elements in them are masked
+assert.equal(xml('<password><![CDATA[</password>]]>hunter2</password><p>ok</p>'), '<password>[REDACTED]</password><p>ok</p>');
+assert.equal(xml('<password><!-- </password> -->hunter2</password><p>ok</p>'), '<password>[REDACTED]</password><p>ok</p>');
+assert.equal(xml('<password><![CDATA[</password>hunter2'), '<password>[REDACTED]');
+assert.ok(!xml('<!-- <password>hunter2</password> --><x><![CDATA[<pwd>hunter2</pwd>]]></x>').includes('hunter2'));
 // Other text: name=value pairs, links, and a pair inside another value
 const plain = (text) => maskBody(text, 'text/plain');
 assert.equal(plain('user=qa\npassword=hunter2\nstatus=ok'), 'user=qa\npassword=[REDACTED]\nstatus=ok');
 assert.equal(plain('password: "hunter 2" next'), 'password: "[REDACTED]" next');
 assert.equal(plain('msg="password=hunter2 x"'), 'msg="password=[REDACTED] x"');
+assert.equal(plain('password:abc:hunter2 next'), 'password:[REDACTED] next');
+assert.equal(plain('password=a&hunter2&user=qa'), 'password=[REDACTED]&user=qa');
+assert.equal(plain('ns:password:abc:hunter2 a:b:token=hunter2'), 'ns:password:[REDACTED] a:b:token=[REDACTED]');
 assert.equal(plain('Cookie: a=hunter2; b=hunter2\nAccept: */*'), 'Cookie: [REDACTED]\nAccept: */*');
 assert.equal(plain('Found. Redirecting to /cb?code=AUTH123&state=ok'), 'Found. Redirecting to /cb?code=[REDACTED]&state=ok');
 assert.equal(plain('HTTP 503 Service Unavailable, retry in 5 s'), 'HTTP 503 Service Unavailable, retry in 5 s');
@@ -116,7 +126,7 @@ const soap = detail([{ request: { url: 'https://x.test/' }, response: { status: 
 assert.ok(soap.includes('<password>[REDACTED]</password>'), soap);
 // Linear on hostile bodies here too
 const bodyStarted = Date.now();
-for (const hostile of [`<a ${'"'.repeat(400000)}`, '<key>'.repeat(60000), '<a name="'.repeat(50000), '<a '.repeat(100000), '<token>'.repeat(60000), '<x name='.repeat(50000), 'a="'.repeat(100000), 'password="\\'.repeat(40000), 'a:'.repeat(200000), 'a'.repeat(400000), '?a='.repeat(100000), `<x ${' name'.repeat(80000)}>`]) maskBody(hostile, 'text/xml');
+for (const hostile of [`<a ${'"'.repeat(400000)}`, '<key>'.repeat(60000), '<a name="'.repeat(50000), '<a '.repeat(100000), '<token>'.repeat(60000), '<x name='.repeat(50000), 'a="'.repeat(100000), 'password="\\'.repeat(40000), 'a:'.repeat(200000), 'a'.repeat(400000), `password=${'&a'.repeat(200000)}`, `password=${'&<'.repeat(200000)}`, `<password>${'<!--'.repeat(100000)}`, `<password>${'<![CDATA[]]>'.repeat(40000)}`, '?a='.repeat(100000), `<x ${' name'.repeat(80000)}>`]) maskBody(hostile, 'text/xml');
 assert.ok(Date.now() - bodyStarted < 5000, `body masking took ${Date.now() - bodyStarted} ms`);
 const long = maskBody('x'.repeat(2500), 'text/plain');
 assert.ok(long.startsWith('x'.repeat(2000)) && long.endsWith('… [cut, 2500 characters]'), long.slice(-40));

@@ -105,15 +105,16 @@ function maskJson(value, sensitive = false) {
 // broken JSON). Only a sensitive name consumes its value, so a pair inside another pair's
 // value is still found.
 function maskPairs(text) {
-  const names = /([\w.:-]{1,64})(?:\\*["'])?\s{0,8}[=:]\s{0,8}/g;
+  const names = /([\w.-]{1,64})(?:\\*["'])?\s{0,8}[=:]\s{0,8}/g;
   let out = '';
   let from = 0;
   for (let m = names.exec(text); m; m = names.exec(text)) {
-    if (!isSensitiveKey(m[1].replace(/^.*:/, ''))) continue;
+    if (!isSensitiveKey(m[1])) continue;
+    // An unquoted value ends at a space, a tag or the next &name=.
     // Cookies and authorization values have several parts: mask the rest of the line
     const value = /cookie|authorization/i.test(m[1])
       ? /[^\r\n<]*/y
-      : /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|[^\s&<]*/y;
+      : /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|(?:[^\s&<]|&(?![\w.%[\]-]{1,64}=)|<(?![A-Za-z/!]))*/y;
     value.lastIndex = names.lastIndex;
     const found = value.exec(text)?.[0] ?? '';
     if (!found) continue;
@@ -158,14 +159,23 @@ function namesSecretField(tag) {
 // is masked up to its closing tag or, if that is missing, the end of the text. So is the
 // element after <name>password</name> or <key>password</key>.
 function maskXml(text) {
-  const tags = /<(\/?)([A-Za-z_][\w:.-]{0,200})/g;
+  const tags = /<(?:(!--|!\[CDATA\[)|(\/?)([A-Za-z_][\w:.-]{0,200}))/g;
   let out = '';
   let from = 0;
   let open = null;
   let label = null;
   let labelled = false;
   for (let m = tags.exec(text); m; m = tags.exec(text)) {
-    const [, close, name] = m;
+    const [, block, close, name] = m;
+    if (block) {
+      // Inside a masked element, a tag in a comment or CDATA section does not count. Elsewhere
+      // it does, so a secret element in there is still masked.
+      if (!open) continue;
+      const stop = text.indexOf(block === '!--' ? '-->' : ']]>', tags.lastIndex);
+      if (stop < 0) break;
+      tags.lastIndex = stop + 3;
+      continue;
+    }
     const local = name.replace(/^.*:/, '');
     if (open && name !== open.name) continue;
     const { end, whole } = tagEnd(text, tags.lastIndex);
@@ -234,20 +244,20 @@ export function maskBody(text, mimeType = '', limit = BODY_CHARS) {
   return masked.length > limit ? `${masked.slice(0, limit)}… [cut, ${masked.length} characters]` : masked;
 }
 
-// Header values that are URLs (Location, Referer) get the same masking as the request URL,
-// relative ones too: they are resolved against a placeholder host that is then dropped
+// Header values that are URLs (Location, Referer) get the same masking as the request URL.
+// A relative one keeps its path as written: ../cb and /cb can be different places.
 const URL_HEADER = /^(?:(?:content-)?location|referer)$/i;
-const PLACEHOLDER = 'https://relative.invalid';
+function maskRelative(text) {
+  const [, path, query, hash] = /^([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/.exec(text);
+  return path.split('/').map(maskEncoded).join('/')
+    + (query ? `?${maskParams(query.slice(1))}` : '')
+    + (hash ? `#${maskParams(hash.slice(1))}` : '');
+}
 const maskHeaderValue = (name, value) => {
   const text = String(value).trim();
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return maskUrl(text);
   if (!URL_HEADER.test(name)) return maskText(value);
-  try {
-    const masked = maskUrl(new URL(text, PLACEHOLDER).href);
-    return masked.startsWith(`${PLACEHOLDER}/`) ? masked.slice(PLACEHOLDER.length) : masked;
-  } catch {
-    return maskText(value);
-  }
+  return text.startsWith('//') && URL.canParse(`https:${text}`) ? maskUrl(`https:${text}`).slice('https:'.length) : maskRelative(text);
 };
 export const maskHeader = ({ name, value }) => `${name}: ${isSensitiveKey(name) ? MASK : maskHeaderValue(name, value)}`;
 
