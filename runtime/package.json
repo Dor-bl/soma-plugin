@@ -4,7 +4,7 @@
   "description": "Pins appium-mcp and, through package-lock.json, its whole dependency tree. Installed by scripts/start-appium-mcp.mjs with npm ci --ignore-scripts. supportedNode is the Node.js range the whole tree supports; the launcher refuses other versions (scripts/node-range.mjs) and CI checks it against every package (scripts/check-node-range.mjs).",
   "supportedNode": "^22.23.4 || ^24.22.1 || >=26.12.1",
   "dependencies": {
-    "appium-mcp": "2.1.4"
+    "appium-mcp": "3.26.0"
   },
   "overrides": {
     "glob@>=9 <15": "^14.0.6",
