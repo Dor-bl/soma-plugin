@@ -1,1 +1,0 @@
-- **No known vulnerable dependencies**: the new `appium-mcp` tree and four overrides take `npm audit` from 31 findings to none. (#157)

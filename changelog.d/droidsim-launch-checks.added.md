@@ -1,1 +1,0 @@
-- **droidsim launch checks**: `/soma:device` can run an APK on droidsim (`android apksim`, no emulator) to check it starts, and `/soma:triage` recognizes failures caused by droidsim's known gaps. (#164)
