@@ -1,0 +1,1 @@
+- **`run-manual-test` can save a run as JUnit XML**: ask for it after a run and each step becomes a test case (FAIL as a failure, BLOCKED as skipped) that CI servers and test management tools can import. Existing files are never overwritten.
