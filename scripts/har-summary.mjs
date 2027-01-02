@@ -7,9 +7,9 @@
 //              Images, fonts, stylesheets and scripts are counted, not listed, unless --all.
 //   --entry N  one request in detail (row number from the table): redacted headers and
 //              bodies, each body cut to 2000 characters, binary bodies skipped.
-// Only .har files up to 50 MB are read. Masking covers sensitive header, query, form and
-// JSON key names plus common value patterns (bearer tokens, JWTs, emails, card-like
-// numbers); it is a first pass, not a guarantee.
+// Only .har files up to 50 MB are read. Masking covers sensitive header, query, form, JSON
+// and XML names, name=value and name: value pairs in other text, plus common value patterns
+// (bearer tokens, JWTs, emails, card-like numbers); it is a first pass, not a guarantee.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,7 @@ const SENSITIVE_KEY = /pass(word|wd)?|pwd|(^|[-_.])key$|secret|token|api[-_]?key
 const SENSITIVE_PARAM = /^code$/i;
 
 export const isSensitiveKey = (name) => SENSITIVE_KEY.test(String(name));
+const isSensitiveParam = (name) => isSensitiveKey(name) || SENSITIVE_PARAM.test(name);
 
 // Values that are secrets or personal data whatever key they sit under. Every repeat that
 // a later part of its pattern must follow is bounded, so a long hostile body cannot make a
@@ -35,7 +36,11 @@ export function maskText(text) {
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${MASK}`)
     .replace(/\beyJ[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{1,8192}\.[A-Za-z0-9_-]*/g, MASK)
     .replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}\b/g, MASK)
-    .replace(/\b\d(?:[ -]?\d){12,18}\b/g, (digits) => (luhn(digits.replace(/\D/g, '')) ? MASK : digits));
+    .replace(/\b\d(?:[ -]?\d){12,18}\b/g, (digits) => (luhn(digits.replace(/\D/g, '')) ? MASK : digits))
+    // Query or fragment parameters of a link inside the text, such as /callback?code=...
+    .replace(/([?&#;])([\w.%[\]-]{1,64})=([^\s&#"'<>]+)/g, (pair, before, name) => (
+      isSensitiveParam(decode(name)) ? `${before}${name}=${MASK}` : pair
+    ));
 }
 
 // Card numbers pass the Luhn check; most timestamps and ids of the same length do not
@@ -61,8 +66,7 @@ function maskParams(query) {
     const eq = pair.indexOf('=');
     if (eq < 0) return maskEncoded(pair);
     const name = decode(pair.slice(0, eq));
-    const sensitive = isSensitiveKey(name) || SENSITIVE_PARAM.test(name);
-    return `${maskEncoded(pair.slice(0, eq))}=${sensitive ? MASK : maskEncoded(pair.slice(eq + 1))}`;
+    return `${maskEncoded(pair.slice(0, eq))}=${isSensitiveParam(name) ? MASK : maskEncoded(pair.slice(eq + 1))}`;
   }).join('&');
 }
 
@@ -90,31 +94,125 @@ function maskJson(value, sensitive = false) {
     )));
   }
   if (sensitive && value !== null) return MASK;
-  return typeof value === 'string' ? maskText(value) : value;
+  if (typeof value !== 'string') return value;
+  // A JSON or XML document carried as a string
+  return /^\s*[[{<]/.test(value) ? maskDocument(value) : maskText(value);
+}
+
+// name=value, name: value and "name": "value" pairs in text that is no known format (or is
+// broken JSON). Only a sensitive name consumes its value, so a pair inside another pair's
+// value is still found.
+function maskPairs(text) {
+  const names = /([\w.:-]{1,64})(?:\\*["'])?\s{0,8}[=:]\s{0,8}/g;
+  let out = '';
+  let from = 0;
+  for (let m = names.exec(text); m; m = names.exec(text)) {
+    if (!isSensitiveKey(m[1].replace(/^.*:/, ''))) continue;
+    // Cookies and authorization values have several parts: mask the rest of the line
+    const value = /cookie|authorization/i.test(m[1])
+      ? /[^\r\n<]*/y
+      : /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|[^\s&<]*/y;
+    value.lastIndex = names.lastIndex;
+    const found = value.exec(text)?.[0] ?? '';
+    if (!found) continue;
+    const quote = /^["']/.test(found) ? found[0] : '';
+    out += `${text.slice(from, names.lastIndex)}${quote}${MASK}${quote}`;
+    from = names.lastIndex + found.length;
+    names.lastIndex = from;
+  }
+  return maskText(out + text.slice(from));
+}
+
+// XML and HTML: everything inside an element with a sensitive name is masked, up to its
+// closing tag or, if that is missing, the end of the text. An element that names a field in
+// an attribute (<input name="password" value="...">) has its value and text masked.
+function maskXml(text) {
+  const tags = /<(\/?)([A-Za-z_][\w:.-]{0,200})([^<>]*)>/g;
+  let out = '';
+  let from = 0;
+  let open = null;
+  for (let m = tags.exec(text); m; m = tags.exec(text)) {
+    const [tag, close, name, attributes] = m;
+    const selfClosing = attributes.endsWith('/');
+    if (open) {
+      if (name !== open.name || selfClosing) continue;
+      open.depth += close ? -1 : 1;
+      if (open.depth) continue;
+      out += `${MASK}${tag}`;
+      from = tags.lastIndex;
+      open = null;
+      continue;
+    }
+    if (close) continue;
+    const field = /(?:^|\s)(?:name|key)\s{0,8}=\s{0,8}(?:"([^"]*)"|'([^']*)'|([^\s"'/]+))/i.exec(attributes);
+    if (field && isSensitiveKey(field[1] ?? field[2] ?? field[3])) {
+      out += maskPairs(text.slice(from, m.index));
+      out += tag.replace(/(\svalue\s{0,8}=\s{0,8})(?:"[^"]*"|'[^']*'|[^\s"'>]+)/i, `$1"${MASK}"`);
+      const next = text.indexOf('<', tags.lastIndex);
+      const end = next < 0 ? text.length : next;
+      if (text.slice(tags.lastIndex, end).trim()) out += MASK;
+      from = end;
+      tags.lastIndex = end;
+    }
+    if (!selfClosing && isSensitiveKey(name.replace(/^.*:/, ''))) {
+      // The tag itself was already written if its attributes named a field
+      if (from <= m.index) out += maskPairs(text.slice(from, m.index + tag.length));
+      open = { name, depth: 1 };
+    }
+  }
+  return out + (open ? MASK : maskPairs(text.slice(from)));
+}
+
+// multipart/form-data: a part whose name is sensitive has its content masked
+function maskMultipart(text) {
+  const boundary = text.split(/\r?\n/, 1)[0];
+  return text.split(boundary).map((part) => {
+    const gap = /\r?\n\r?\n/.exec(part);
+    if (!gap) return maskPairs(part);
+    const headers = part.slice(0, gap.index);
+    const content = part.slice(gap.index + gap[0].length);
+    const name = /;\s{0,8}name=(?:"([^"]*)"|([^\s;"]+))/i.exec(headers);
+    const sensitive = name && isSensitiveKey(name[1] ?? name[2]);
+    return `${maskText(headers)}${gap[0]}${sensitive ? `${MASK}\n` : maskDocument(content)}`;
+  }).join(boundary);
+}
+
+// Text masked by its format, whole: JSON, form, multipart, XML or HTML, anything else
+function maskDocument(text, mimeType = '') {
+  const start = text.trimStart();
+  if (/json/i.test(mimeType) || /^[[{]/.test(start)) {
+    try {
+      return JSON.stringify(maskJson(JSON.parse(text)));
+    } catch { /* not JSON after all */ }
+  }
+  if (/x-www-form-urlencoded/i.test(mimeType)) return maskParams(text);
+  if (/^multipart\//i.test(mimeType) && start.startsWith('--')) return maskMultipart(start);
+  return maskXml(text);
 }
 
 // A request or response body, masked and cut to `limit` characters
 export function maskBody(text, mimeType = '', limit = BODY_CHARS) {
   if (!text) return '';
-  let masked;
-  const trimmed = text.trim();
-  if (/json/i.test(mimeType) || /^[[{]/.test(trimmed)) {
-    try {
-      masked = JSON.stringify(maskJson(JSON.parse(trimmed)));
-    } catch { /* not JSON after all */ }
-  }
-  if (masked === undefined) {
-    masked = /x-www-form-urlencoded/i.test(mimeType) ? maskParams(trimmed) : maskText(trimmed);
-  }
+  const masked = maskDocument(text.trim(), mimeType);
   return masked.length > limit ? `${masked.slice(0, limit)}… [cut, ${masked.length} characters]` : masked;
 }
 
-// Header values that are URLs (Location, Referer) get the same masking as the request URL
-const maskHeaderValue = (value) => {
+// Header values that are URLs (Location, Referer) get the same masking as the request URL,
+// relative ones too: they are resolved against a placeholder host that is then dropped
+const URL_HEADER = /^(?:(?:content-)?location|referer)$/i;
+const PLACEHOLDER = 'https://relative.invalid';
+const maskHeaderValue = (name, value) => {
   const text = String(value).trim();
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? maskUrl(text) : maskText(value);
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return maskUrl(text);
+  if (!URL_HEADER.test(name)) return maskText(value);
+  try {
+    const masked = maskUrl(new URL(text, PLACEHOLDER).href);
+    return masked.startsWith(`${PLACEHOLDER}/`) ? masked.slice(PLACEHOLDER.length) : masked;
+  } catch {
+    return maskText(value);
+  }
 };
-export const maskHeader = ({ name, value }) => `${name}: ${isSensitiveKey(name) ? MASK : maskHeaderValue(value)}`;
+export const maskHeader = ({ name, value }) => `${name}: ${isSensitiveKey(name) ? MASK : maskHeaderValue(name, value)}`;
 
 const STATIC = /^(image|font)\/|css|javascript/i;
 const mimeOf = (entry) => entry.response?.content?.mimeType ?? '';

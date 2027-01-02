@@ -47,6 +47,12 @@ assert.equal(maskHeader({ name: 'Content-Type', value: 'application/json' }), 'C
 assert.equal(maskHeader({ name: 'Location', value: 'https://app.example/cb?access_token=opaque9xyz&state=ok' }), 'Location: https://app.example/cb?access_token=[REDACTED]&state=ok');
 assert.equal(maskHeader({ name: 'Referer', value: 'https://app.example/cb#id_token=opaque9xyz' }), 'Referer: https://app.example/cb#id_token=[REDACTED]');
 
+// Relative redirects too
+assert.equal(maskHeader({ name: 'Location', value: '/oauth/callback?code=4/0AX4Xb-whatever&state=ok' }), 'Location: /oauth/callback?code=[REDACTED]&state=ok');
+assert.equal(maskHeader({ name: 'location', value: '/cb?email=a%40b.co#access_token=opaque9xyz' }), 'location: /cb?email=[REDACTED]#access_token=[REDACTED]');
+assert.equal(maskHeader({ name: 'Location', value: '//app.example/cb?code=AUTH123' }), 'Location: https://app.example/cb?code=[REDACTED]');
+assert.equal(maskHeader({ name: 'Refresh', value: '0; url=/cb?code=AUTH123' }), 'Refresh: 0; url=/cb?code=[REDACTED]');
+
 // The value patterns cannot backtrack for long on a hostile body (was 19 s for 200k characters)
 const started = Date.now();
 for (const hostile of ['a'.repeat(400000) + '@', 'eyJ'.repeat(200000), `a@${'b'.repeat(400000)}`, `${'a.'.repeat(200000)}@x`]) maskText(hostile);
@@ -64,6 +70,39 @@ assert.equal(
 );
 assert.equal(maskBody('username=qa&password=hunter2', 'application/x-www-form-urlencoded'), 'username=qa&password=[REDACTED]');
 assert.equal(maskBody('{broken json, token eyJa.eyJb.c', 'application/json'), '{broken json, token [REDACTED]');
+assert.equal(maskBody('{"password": "hunter2", "n": 1', 'application/json'), '{"password": "[REDACTED]", "n": 1', 'broken JSON');
+// XML and HTML: by element name (any prefix, nested, CDATA, unclosed) and by attribute
+const xml = (text) => maskBody(text, 'text/xml');
+assert.equal(xml('<Login><user>qa</user><password>hunter2</password></Login>'), '<Login><user>qa</user><password>[REDACTED]</password></Login>');
+assert.equal(xml('<s:Body><w:Password Type="text">hun&lt;ter2</w:Password><code>E1</code></s:Body>'), '<s:Body><w:Password Type="text">[REDACTED]</w:Password><code>E1</code></s:Body>');
+assert.equal(xml('<token><token>a1</token><v>b2</v></token><ok>1</ok>'), '<token>[REDACTED]</token><ok>1</ok>');
+assert.equal(xml('<password><![CDATA[a<b>hunter2]]></password>'), '<password>[REDACTED]</password>');
+assert.equal(xml('<a/><password>hunter2'), '<a/><password>[REDACTED]');
+assert.equal(xml('<user name="qa" password="hunter2"/>'), '<user name="qa" password="[REDACTED]"/>');
+assert.equal(xml('<input name="password" value="hunter2"><p>ok</p>'), '<input name="password" value="[REDACTED]"><p>ok</p>');
+assert.equal(xml('<string name="token">hunter2</string><p>ok</p>'), '<string name="token">[REDACTED]</string><p>ok</p>');
+assert.ok(!xml('<password name="password">hunter2</password>').includes('hunter2'));
+// Other text: name=value pairs, links, and a pair inside another value
+const plain = (text) => maskBody(text, 'text/plain');
+assert.equal(plain('user=qa\npassword=hunter2\nstatus=ok'), 'user=qa\npassword=[REDACTED]\nstatus=ok');
+assert.equal(plain('password: "hunter 2" next'), 'password: "[REDACTED]" next');
+assert.equal(plain('msg="password=hunter2 x"'), 'msg="password=[REDACTED] x"');
+assert.equal(plain('Cookie: a=hunter2; b=hunter2\nAccept: */*'), 'Cookie: [REDACTED]\nAccept: */*');
+assert.equal(plain('Found. Redirecting to /cb?code=AUTH123&state=ok'), 'Found. Redirecting to /cb?code=[REDACTED]&state=ok');
+assert.equal(plain('HTTP 503 Service Unavailable, retry in 5 s'), 'HTTP 503 Service Unavailable, retry in 5 s');
+// Secrets inside JSON strings: links, and JSON or XML carried as a string
+assert.equal(maskBody('{"next":"/cb?code=AUTH123","code":"E1"}', 'application/json'), '{"next":"/cb?code=[REDACTED]","code":"E1"}');
+assert.ok(!maskBody(JSON.stringify({ body: '{"password":"hunter2"}', soap: '<pwd>hunter2</pwd>' }), 'application/json').includes('hunter2'));
+// multipart/form-data
+const multipart = maskBody('--B1\r\nContent-Disposition: form-data; name="user"\r\n\r\nqa\r\n--B1\r\nContent-Disposition: form-data; name="password"\r\n\r\nhunter2\r\n--B1--', 'multipart/form-data; boundary=B1');
+assert.ok(multipart.includes('qa') && multipart.includes('[REDACTED]') && !multipart.includes('hunter2'), multipart);
+// base64-encoded XML is decoded first
+const soap = detail([{ request: { url: 'https://x.test/' }, response: { status: 200, content: { mimeType: 'text/xml', encoding: 'base64', text: Buffer.from('<password>hunter2</password>').toString('base64') } } }], 1);
+assert.ok(soap.includes('<password>[REDACTED]</password>'), soap);
+// Linear on hostile bodies here too
+const bodyStarted = Date.now();
+for (const hostile of ['<a '.repeat(100000), '<token>'.repeat(60000), '<x name='.repeat(50000), 'a="'.repeat(100000), 'password="\\'.repeat(40000), 'a:'.repeat(200000), 'a'.repeat(400000), '?a='.repeat(100000), `<x ${' name'.repeat(80000)}>`]) maskBody(hostile, 'text/xml');
+assert.ok(Date.now() - bodyStarted < 5000, `body masking took ${Date.now() - bodyStarted} ms`);
 const long = maskBody('x'.repeat(2500), 'text/plain');
 assert.ok(long.startsWith('x'.repeat(2000)) && long.endsWith('… [cut, 2500 characters]'), long.slice(-40));
 assert.equal(maskBody('', 'text/plain'), '');
