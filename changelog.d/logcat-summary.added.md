@@ -1,0 +1,1 @@
+- **`triage-failure` can use an Android logcat file**: it lists the Java crashes, ANRs and native crashes with their first stack frames, and the error lines by tag, with tokens, passwords, emails and device IDs masked by a script before Claude sees them. (#183)
