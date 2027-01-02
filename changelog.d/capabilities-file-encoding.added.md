@@ -1,1 +1,0 @@
-- **The launcher names a capabilities file saved with a BOM or as UTF-16**, which appium-mcp cannot parse and ignores, instead of calling it invalid JSON. Windows PowerShell writes both by default. (#179)

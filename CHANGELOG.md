@@ -4,6 +4,47 @@ Notable changes to SOMA, newest first. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-02
+
+SOMA now runs on `appium-mcp` 3.28.3 with the Appium 4 drivers, and needs a newer Node.js. This release also adds test-case formats with acceptance-criteria coverage, network-log triage, bug reports drafted from a run, and clearer setup and first-install messages.
+
+### Added
+
+- **`triage-failure` can use a network log**: share a `.har` file exported from a proxy or dev tools and it lists the failed and recent requests, or one in detail, with tokens, cookies, passwords and emails masked by a script before Claude sees them. (#89)
+- **`write-test-case` output formats**: Markdown (default), Jira wiki markup or plain text, as `bug-report` already offers. The tester names the format in chat, never the story or ticket, and every format still runs with `run-manual-test` and automates with `generate-test`. (#120)
+- **Remove Artemis with `/soma:artemis remove`.** `setup-artemis` uninstalls the helper app, removes the local registration, stops Artemis's background server and lists the folders left for you to delete, asking before each step. (#135)
+- **`bug-report` drafts from a run in the conversation**: after a failed `run-manual-test`, an `explore-app` finding or a `triage-failure` result, it fills environment, steps up to the failure, expected/actual, frequency and evidence from that report and asks only for the rest. (#144)
+- **The launcher checks the capabilities file on start**: a missing file, invalid JSON or (on macOS and Linux) a file with group or other permission bits set now shows as a `[soma]` line in the MCP log, never with its path or contents, instead of a cloud authentication error later. (#163)
+- **droidsim launch checks**: `/soma:device` can run an APK on droidsim (`android apksim`, no emulator) to check it starts, and `/soma:triage` recognizes failures caused by droidsim's known gaps. (#164)
+- **Test cases show acceptance-criteria coverage**: when a story lists acceptance criteria, `write-test-case` numbers them and adds a table of the steps that check each one, with uncovered criteria and why. (#167)
+- **Start an emulator by Android version**: `/soma:device` now sees each AVD's API level, Android version and system image (such as a Play Store image), so you can ask for "an Android 13 emulator" instead of an AVD name. (#173)
+- **The launcher flags a capabilities file appium-mcp would ignore**: keys outside the `android`, `ios` and `general` sections, or a section that is not an object, get a `[soma]` line on start instead of a cloud login error later. (#178)
+- **The launcher names a capabilities file saved with a BOM or as UTF-16**, which appium-mcp cannot parse and ignores, instead of calling it invalid JSON. Windows PowerShell writes both by default. (#179)
+
+### Changed
+
+- **Node.js requirement raised** to 22.23.4+ within Node 22, 24.22.1+ within Node 24, or 26.12.1+ (`appium-mcp` 3.28.3 needs it); Node 23 and 25 are not supported. (#97)
+- **iOS simulators need an Apple silicon Mac** with `appium-mcp` 3.28.3: its simulator library ships only an arm64 build, so Intel Macs list no simulators. `check-setup` now reports this as missing. (#131)
+- **README reads cleanly on the plugin page in Claude.** The header and benchmark chart are plain Markdown, so the page no longer prints raw HTML, and the badges are down to four. (#147)
+- **Cloud sessions explain why local devices are out of reach** instead of only saying "I can't run adb": skills name the fix (Claude Code on that machine, or Remote Control) and give the command to run meanwhile, and `/soma:setup` checks this first. (#155)
+- **`appium-mcp` 3.28.3 with the Appium 4 drivers** (UiAutomator2 10, XCUITest 13). A `capabilities_file` that cannot be read now stops a local session with an error instead of being skipped. (#157)
+- **iOS simulators: WebDriverAgent starts with the session.** Preparing a simulator now only downloads WDA; SOMA passes the returned capabilities and the XCUITest driver installs and starts WDA when the session is created. (#157)
+
+### Fixed
+
+- **Real-device iOS: WebDriverAgent downloads again.** `appium-mcp` is bumped from 1.97.1; since 2.1.4 it fetches WDA through the XCUITest driver instead of the archived repo that returned 404. (#97)
+- **iOS scrolling goes the right way.** Since `appium-mcp` 2.1.4, scrolling an iOS element down now shows the rows below, as on Android, and a screen scroll moves the given distance instead of a full page. (#131)
+- **The first-install wait is explained**: when `appium-mcp` is not ready yet, SOMA says that it is still being installed, how long that usually takes and how to reconnect, instead of only asking you to wait and try again. (#186)
+
+### Security
+
+- **No known vulnerable dependencies**: the new `appium-mcp` tree and four overrides take `npm audit` from 31 findings to none. (#157)
+- **The launcher warns when the capabilities file is inside a git repository**, ignored or not, with a `[soma]` line in the MCP log that does not name the file, so device-cloud keys are not one `git add` away from being committed. (#163)
+
+### For contributors
+
+- **`skill-size.mjs` counts slash commands**: it lists each command and adds command and agent descriptions to the per-session listing total, which counted only skills before. (#55)
+
 ## [0.6.0] - 2026-12-08
 
 SOMA now runs in Cowork, the Claude desktop app: `appium-mcp` starts, Android works without `ANDROID_HOME`, and test runs hand off to `device-runner`. This release also adds native XCUITest generation, real iPhone session guidance, session-sheet exploration reports and bug-report duplicate search.

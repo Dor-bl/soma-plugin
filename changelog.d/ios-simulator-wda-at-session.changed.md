@@ -1,1 +1,0 @@
-- **iOS simulators: WebDriverAgent starts with the session.** Preparing a simulator now only downloads WDA; SOMA passes the returned capabilities and the XCUITest driver installs and starts WDA when the session is created. (#157)

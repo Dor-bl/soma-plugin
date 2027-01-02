@@ -1,1 +1,0 @@
-- **`skill-size.mjs` counts slash commands**: it lists each command and adds command and agent descriptions to the per-session listing total, which counted only skills before. (#55)
