@@ -28,7 +28,7 @@ The calling skill's session setup is authoritative; in short:
 - On Android, always pass `appium:autoGrantPermissions`: `false` unless the tester approved auto-granting.
 - On Android, also pass `appium:uiautomator2ServerLaunchTimeout: 120000`. UiAutomator2's 30 s default is too short on a busy or software-rendered emulator, where session creation then fails with "instrumentation process cannot be initialized"; the limit costs nothing on a device that starts quickly. This applies to local and remote sessions.
 - System or preinstalled apps (Settings, Contacts, launcher), or any app whose data must survive: pass `appium:noReset: true`. Without it, Appium clears app data first, which can hang or wipe state.
-- If session creation fails, stop and report the exact error. Do not retry with different capabilities unless the tester asks.
+- If session creation fails, stop and report the exact error. Do not retry with different capabilities unless the tester asks. The one exception is a local iOS simulator whose WDA fails to install or launch: create the session once more with the same capabilities (see "Local iOS simulator" above).
 
 ## Notes
 - Prefer accessibility id and id locators; use xpath only when nothing else works.
