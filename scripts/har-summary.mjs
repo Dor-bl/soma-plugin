@@ -29,10 +29,11 @@ export const isSensitiveKey = (name) => SENSITIVE_KEY.test(String(name));
 const isSensitiveParam = (name) => isSensitiveKey(name) || SENSITIVE_PARAM.test(name);
 
 // Login details in a link: //user:password@host, //token@host. Browsers read a backslash as
-// a slash and accept a single one after the scheme.
+// a slash and accept a single one after the scheme. The host starts after the last @, so a
+// password can hold an @ itself.
 const maskUserInfo = (text) => text
-  .replace(/([/\\]{2})[^\s/\\@?#"'<>]{1,512}@/g, `$1${MASK}@`)
-  .replace(/([/\\])[^\s/\\@:?#"'<>]{1,256}:[^\s/\\@?#"'<>]{0,256}@/g, `$1${MASK}@`);
+  .replace(/([/\\]{2})[^\s/\\?#"<>]{1,512}@/g, `$1${MASK}@`)
+  .replace(/([/\\])[^\s/\\@:?#"'<>]{1,256}:[^\s/\\?#"<>]{0,256}@/g, `$1${MASK}@`);
 
 // Values that are secrets or personal data whatever key they sit under. Every repeat that
 // a later part of its pattern must follow is bounded, so a long hostile body cannot make a
@@ -253,9 +254,18 @@ export function maskBody(text, mimeType = '', limit = BODY_CHARS) {
 // Header values that are URLs (Location, Referer) get the same masking as the request URL.
 // A relative one keeps its path as written: ../cb and /cb can be different places.
 const URL_HEADER = /^(?:(?:content-)?location|referer)$/i;
+// The header is one link, so everything up to the last @ before the next slash is login
+// details, spaces and quotes included: //user:pass word@host, https:user:password@host
+function maskLogin(path) {
+  const [lead] = /^(?:[a-z][a-z0-9+.-]{0,31}:)?[\s/\\]*/i.exec(path);
+  if (!/^https?:/i.test(lead) && lead.replace(/[^/\\]/g, '').length < 2) return path;
+  const rest = path.slice(lead.length);
+  const at = rest.split(/[/\\]/, 1)[0].lastIndexOf('@');
+  return at < 0 ? path : `${lead}${MASK}${rest.slice(at)}`;
+}
 function maskRelative(text) {
   const [, path, query, hash] = /^([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/.exec(text);
-  return maskUserInfo(path).split('/').map(maskEncoded).join('/')
+  return maskUserInfo(maskLogin(path)).split('/').map(maskEncoded).join('/')
     + (query ? `?${maskParams(query.slice(1))}` : '')
     + (hash ? `#${maskParams(hash.slice(1))}` : '');
 }

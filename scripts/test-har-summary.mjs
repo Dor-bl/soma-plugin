@@ -57,6 +57,20 @@ for (const link of ['/\\user:hunter2@intranet/cb', '\\\\user:hunter2@intranet', 
   const shown = maskHeader({ name: 'Location', value: link });
   assert.ok(!shown.includes('hunter2') && shown.includes('intranet') !== shown.includes('bad host'), shown);
 }
+// The host starts after the last @, and a browser accepts quotes and spaces in a password
+for (const link of ['//user:p@hunter2@intranet/cb', '/\\user:p@hunter2@intranet/cb', "//us'er:hunter2@intranet/", '//user:a"hunter2@intranet/', '//user:a<hunter2@intranet/', '//user:a hunter2@intranet/', 'https:user:hunter2@intranet/', 'https://user:p@hunter2@bad host/']) {
+  const shown = maskHeader({ name: 'Location', value: link });
+  assert.ok(!shown.includes('hunter2') && /intranet|bad host/.test(shown), shown);
+}
+for (const path of ['/@qa/list', '/a/@2x/b', '../cb', '/x:y/z']) {
+  assert.equal(maskHeader({ name: 'Location', value: path }), `Location: ${path}`);
+}
+for (const hostile of ['/'.repeat(200_000), ' /'.repeat(100_000), `/${' '.repeat(200_000)}a`, '/a:@'.repeat(50_000)]) {
+  const started = Date.now();
+  maskHeader({ name: 'Location', value: hostile });
+  assert.ok(Date.now() - started < 2000, `slow on ${JSON.stringify(hostile.slice(0, 6))}`);
+}
+assert.equal(maskText("see https://user:p@hunt'er2@intranet/a"), 'see https://[REDACTED]@intranet/a');
 assert.equal(maskText('see https://user:hunter2@intranet/a and https://x.test/@qa'), 'see https://[REDACTED]@intranet/a and https://x.test/@qa', 'login details in a link in text');
 assert.equal(maskHeader({ name: 'Refresh', value: '0; url=/cb?code=AUTH123' }), 'Refresh: 0; url=/cb?code=[REDACTED]');
 
