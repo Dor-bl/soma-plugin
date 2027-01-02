@@ -1,0 +1,1 @@
+- **Start a simulator by iOS version**: `/soma:device` now lists each iOS simulator with its iOS version, state and UDID, so you can ask for "an iOS 18 simulator" instead of a simulator name. (#181)
